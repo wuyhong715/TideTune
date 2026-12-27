@@ -40,6 +40,15 @@ class TideFlowTest {
         compose.waitUntil(15_000) { compose.runOnUiThread { compose.activity.hasWindowFocus() } }
     }
 
+    private fun waitForKeyboardHidden() {
+        compose.waitUntil(10_000) {
+            compose.runOnUiThread {
+                val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                insets?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
+        }
+    }
+
     @Test fun gameMirrorFallbackPlaysAndSavesTheVerifiedRecording() {
         val app = testApp
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[TideModel::class.java] }
@@ -58,6 +67,7 @@ class TideFlowTest {
             assertTrue(content.contentEquals(file.readBytes()))
         } finally {
             compose.runOnUiThread { model.dispatch(Action.Stop) }
+            compose.waitUntil(5_000) { model.playing.value.track == null }
             file.delete()
         }
     }
@@ -127,12 +137,7 @@ class TideFlowTest {
         compose.onNodeWithContentDescription("搜索音乐").performTextInput("钢琴")
         compose.onNodeWithContentDescription("提交搜索").assertIsEnabled()
         compose.onNodeWithContentDescription("清空搜索").performClick()
-        compose.waitUntil(10_000) {
-            compose.runOnUiThread {
-                val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
-                insets?.isVisible(WindowInsetsCompat.Type.ime()) != true
-            }
-        }
+        waitForKeyboardHidden()
         val download = compose.onNodeWithContentDescription("下载，月光奏鸣曲")
         try {
             download.assertIsDisplayed().performClick()
@@ -315,12 +320,25 @@ class TideFlowTest {
             compose.onNodeWithContentDescription("搜索本地曲库").performTextInput("flac")
             compose.onNodeWithText("曲库中没有匹配的音频").assertExists()
             compose.onNodeWithContentDescription("清空搜索").performClick()
+            waitForKeyboardHidden()
+            compose.onNodeWithContentDescription("搜索本地曲库").performTextInput("wav")
             compose.onNodeWithText(local.title).performClick()
-            compose.waitUntil(25_000) {
-                model.playing.value.track?.id == local.id && model.playing.value.active && model.position.value > 0
+            try {
+                waitForKeyboardHidden()
+                compose.waitUntil(15_000) {
+                    model.playing.value.track?.id == local.id && model.playing.value.active && model.position.value > 0 &&
+                        compose.onNodeWithContentDescription("暂停").isDisplayed()
+                }
+            } catch (failure: Throwable) {
+                screenshot("playback-control-error")
+                Log.e("TideTest", compose.onRoot().printToString(maxDepth = 6).take(3800))
+                throw failure
             }
-            compose.onNodeWithContentDescription("暂停").performClick()
-            compose.waitUntil(8_000) { !model.playing.value.active }
+            compose.onNodeWithContentDescription("搜索本地曲库").assertTextContains("wav")
+            compose.onNodeWithContentDescription("暂停").assertIsDisplayed().performClick()
+            compose.waitUntil(8_000) {
+                !model.playing.value.active && compose.onNodeWithContentDescription("继续播放").isDisplayed()
+            }
             compose.onNodeWithContentDescription("更多操作，${local.title}").performClick()
             compose.waitUntil(10_000) { compose.onNodeWithText("转码为其他格式").isDisplayed() }
             compose.onNodeWithText("转码为其他格式").performClick()

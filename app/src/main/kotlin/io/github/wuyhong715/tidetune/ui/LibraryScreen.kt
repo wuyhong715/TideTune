@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -33,12 +34,22 @@ internal fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var query by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf(false) }
     val filtered = remember(files, query) {
         if (query.isBlank()) files else files.filter { it.matches(query) }
     }
-    val clear = { focus.clearFocus(); query = "" }
+    val dismissKeyboard = {
+        keyboard?.hide()
+        focus.clearFocus()
+    }
+    val clear = { dismissKeyboard(); query = "" }
+    val play: (Int) -> Unit = { index ->
+        // The keyboard hides the mini player. Keep the filter but reveal the transport controls.
+        dismissKeyboard()
+        dispatch(Action.Play(filtered, index))
+    }
     BackHandler(editing || query.isNotEmpty(), onBack = clear)
     Column(modifier) {
         PageHeading("本地曲库") {
@@ -47,7 +58,7 @@ internal fun LibraryScreen(
         if (files.isNotEmpty()) {
             QueryBar(
                 text = query, editing = editing, onEdit = { query = it.take(120) },
-                onSearch = { focus.clearFocus() }, onClear = clear,
+                onSearch = dismissKeyboard, onClear = clear,
                 onFocusChange = { editing = it },
                 placeholder = "按曲名、艺术家或格式筛选",
                 label = "搜索本地曲库", explicitSubmit = false,
@@ -93,7 +104,7 @@ internal fun LibraryScreen(
                             Text("Music/TideTune", color = colors.onPrimaryContainer, fontSize = 13.sp)
                         }
                         FilledTonalButton(
-                            { dispatch(Action.Play(filtered)) },
+                            { play(0) },
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = colors.primary, contentColor = colors.onPrimary,
                             ),
@@ -109,7 +120,7 @@ internal fun LibraryScreen(
                 itemsIndexed(filtered, key = { _, track -> track.id }) { i, item ->
                     TrackRow(
                         item, playing.active && playing.track?.id == item.id,
-                        { dispatch(Action.Play(filtered, i)) }, { onDetails(item) },
+                        { play(i) }, { dismissKeyboard(); onDetails(item) },
                         details = item.fileDetails(),
                     )
                 }
