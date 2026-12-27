@@ -1,3 +1,5 @@
+import com.android.build.api.variant.HostTestBuilder
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -23,6 +25,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     lint { abortOnError = true }
+}
+
+// AGP 9 enables host tests only for the instrumentation build type by default.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests.getValue(HostTestBuilder.UNIT_TEST_TYPE).enable = true
+    }
 }
 
 dependencies {

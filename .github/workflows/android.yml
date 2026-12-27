@@ -49,6 +49,16 @@ jobs:
         run: ./gradlew --no-parallel --max-workers=1 :engine:test :app:testDebugUnitTest :app:lintDebug
       - name: Build application and test APKs
         run: ./gradlew --no-parallel --max-workers=1 :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Build and test the requested release variant
+        if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
+        id: release
+        env:
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          ./gradlew --no-parallel --max-workers=1 :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Test MediaStore, playback, UI and audio encoders on Android 15
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -72,16 +82,6 @@ jobs:
           disable-animations: true
           disable-spellchecker: true
           script: bash .github/scripts/device-test.sh 29
-      - name: Build and test the requested release variant
-        if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
-        id: release
-        env:
-          VERSION: ${{ inputs.release_version }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REF" == refs/heads/main && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          ./gradlew --no-parallel --max-workers=1 :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Stage unsigned release for the isolated signing job
         if: steps.release.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
