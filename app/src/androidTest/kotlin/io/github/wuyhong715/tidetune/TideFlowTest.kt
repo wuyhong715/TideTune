@@ -1,7 +1,12 @@
 package io.github.wuyhong715.tidetune
 
+import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.view.ViewCompat
@@ -14,8 +19,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.wuyhong715.tidetune.engine.AudioFormat
 import io.github.wuyhong715.tidetune.engine.Export
 import io.github.wuyhong715.tidetune.engine.Transfer
+import io.github.wuyhong715.tidetune.work.Stage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -71,6 +78,67 @@ class TideFlowTest {
         compose.onNodeWithText("比特率").assertDoesNotExist()
         compose.onNodeWithText("任务").performClick()
         compose.onNodeWithText("暂无任务").assertExists()
+    }
+
+    @Test fun searchDownloadTranscodeAndFindInLibrary() {
+        val app = testApp
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[TideModel::class.java] }
+        if (Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+                app.packageName, Manifest.permission.POST_NOTIFICATIONS,
+            )
+        }
+        val title = "静音样本"
+        try {
+            compose.onNodeWithContentDescription("搜索音乐").performTextInput(title)
+            compose.onNodeWithContentDescription("提交搜索").performClick()
+            compose.waitUntil(15_000) { !model.state.value.search.loading && model.state.value.search.results.isNotEmpty() }
+            val result = model.state.value.search.results.single()
+            assertEquals("commons:999", result.id)
+            compose.onNodeWithContentDescription("下载，$title").assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("保存音乐").isDisplayed() }
+            compose.onNodeWithText("MP3").performClick()
+            compose.onNodeWithText("192").assertIsSelected()
+            compose.onNodeWithText("下载并转为 MP3").performScrollTo().performClick()
+            compose.waitUntil(90_000) {
+                model.state.value.jobs.any { it.transfer.track.id == result.id && it.stage.finished }
+            }
+            val item = model.state.value.jobs.single { it.transfer.track.id == result.id }
+            assertEquals(item.error.orEmpty(), Stage.DONE, item.stage)
+            compose.waitUntil(15_000) { model.state.value.files.any { it.uri == item.output } }
+            val file = model.state.value.files.single { it.uri == item.output }
+            assertEquals(title, file.title)
+            assertEquals("mp3", file.ext)
+            assertTrue(file.bytes > 0)
+            val audio = MediaExtractor()
+            try {
+                audio.setDataSource(app, Uri.parse(file.uri), null)
+                assertEquals("audio/mpeg", audio.getTrackFormat(0).getString(MediaFormat.KEY_MIME))
+            } finally {
+                audio.release()
+            }
+            compose.onNodeWithText("任务").performClick()
+            compose.onNodeWithText("已完成").assertIsDisplayed()
+            compose.onNodeWithText("清除已结束").performClick()
+            compose.waitUntil(10_000) { model.state.value.jobs.none { it.id == item.id } }
+            compose.onNodeWithText("曲库").performClick()
+            compose.onNodeWithText(title).assertIsDisplayed()
+            compose.onNodeWithContentDescription("更多操作，$title").performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("从设备删除").isDisplayed() }
+            compose.onNodeWithText("从设备删除").performClick()
+            compose.onNodeWithText("删除").performClick()
+            compose.waitUntil(10_000) { model.state.value.files.none { it.uri == file.uri } }
+        } finally {
+            compose.runOnUiThread { model.dispatch(Action.ClearHistory) }
+            runBlocking(Dispatchers.IO) {
+                val own = model.state.value.jobs.filter { it.transfer.track.id == "commons:999" }
+                own.filterNot { it.stage.finished }.forEach { app.queue.cancel(it.id) }
+                app.queue.clearFinished(own, null)
+                own.mapNotNull { it.output }.forEach { output ->
+                    app.library.list().singleOrNull { it.uri == output }?.let { app.library.delete(it) }
+                }
+            }
+        }
     }
 
     @Test fun localPlaybackAndLibraryActions() {

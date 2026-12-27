@@ -4,7 +4,7 @@
 
 音汐是一款中文原生 Android 音乐应用。在同一个界面检索公版录音、试听、保存原文件，也可以直接下载成指定格式。已有音频可在本机离线转码。
 
-![音汐的月夜湖景插画](app/src/main/res/drawable-nodpi/night_lake.webp)
+![音汐在 Android 15 的发现页、下载面板和转码页](docs/preview.webp)
 
 ## 获取应用
 
@@ -59,4 +59,6 @@
 ./gradlew --no-parallel --max-workers=1 :engine:catalogProbe
 ```
 
-完整验证和 APK 打包只在 GitHub Actions 执行。在工作流页使用 **Run workflow** 可手动触发。设备测试使用生成的静音 WAV 和本地模拟响应，避免依赖第三方网络。测试报告与模拟器截图在 `TideTune-test-results` 产物中。
+完整验证和 APK 打包只在 GitHub Actions 执行。在工作流页使用 **Run workflow** 可手动触发。设备测试依次在 Android 15 和 Android 10 的 x86_64 模拟器上运行。测试用的 HTTP 客户端在网络边界返回构造的曲目元数据和静音 WAV，不依赖第三方曲库是否在线。
+
+设备测试从搜索框提交关键词，选择 MP3 并启动后台任务，随后用 Android 媒体提取器检查输出，验证清除任务历史会保留文件、确认删除会移除文件。测试还覆盖五种输出编码、播放、离线筛选、切换曲库和预览版下载面板。报告与模拟器截图分别保存在 `TideTune-test-results` 的 `device-checks/api-35` 和 `device-checks/api-29` 目录。

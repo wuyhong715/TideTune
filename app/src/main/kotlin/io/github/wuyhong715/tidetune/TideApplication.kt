@@ -9,8 +9,8 @@ import io.github.wuyhong715.tidetune.engine.musicHttpClient
 import io.github.wuyhong715.tidetune.work.TransferQueue
 import org.json.JSONArray
 
-class TideApplication : Application() {
-    val http by lazy { musicHttpClient() }
+open class TideApplication : Application() {
+    open val http by lazy { musicHttpClient() }
     val catalog by lazy { Catalog(http) }
     val library by lazy { MusicLibrary(this) }
     val queue by lazy { TransferQueue(this) }

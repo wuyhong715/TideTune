@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p device-checks
+sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+[[ "$sdk" == "$1" ]] || { echo "Expected API $1, found API $sdk" >&2; exit 1; }
+dest="device-checks/api-$sdk"
+mkdir -p "$dest"
 collect_diagnostics() {
-  adb pull /sdcard/Pictures/TideTuneTests device-checks/screenshots >/dev/null || true
-  adb logcat -d -b crash >device-checks/crash.log || true
-  adb logcat -d -s AndroidRuntime TestRunner WM-WorkerWrapper TideTest FFmpegKit ffmpeg-kit >device-checks/instrumentation.log || true
+  adb pull /sdcard/Pictures/TideTuneTests "$dest/screenshots" >/dev/null || true
+  adb logcat -d -b crash >"$dest/crash.log" || true
+  adb logcat -d -s AndroidRuntime TestRunner WM-WorkerWrapper TideTest FFmpegKit ffmpeg-kit >"$dest/instrumentation.log" || true
+  if [[ -d app/build/outputs/androidTest-results ]]; then
+    cp -a app/build/outputs/androidTest-results "$dest/"
+  fi
 }
 trap collect_diagnostics EXIT
 adb shell input keyevent KEYCODE_WAKEUP
