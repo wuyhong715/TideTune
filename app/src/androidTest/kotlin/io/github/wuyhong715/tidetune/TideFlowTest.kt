@@ -3,6 +3,9 @@ package io.github.wuyhong715.tidetune
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.provider.MediaStore
+import android.util.Log
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -14,6 +17,7 @@ import io.github.wuyhong715.tidetune.engine.Transfer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,18 +27,37 @@ import java.io.File
 class TideFlowTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Before fun waitForInteractiveActivity() {
+        compose.waitUntil(15_000) { compose.runOnUiThread { compose.activity.hasWindowFocus() } }
+    }
+
     @Test fun homeSearchAndFormatSelection() {
         compose.onNodeWithText("月光奏鸣曲").assertIsDisplayed()
         screenshot("01-discover")
         compose.onNodeWithContentDescription("搜索音乐").performTextInput("钢琴")
         compose.onNodeWithContentDescription("提交搜索").assertIsEnabled()
         compose.onNodeWithContentDescription("清空搜索").performClick()
-        compose.onNodeWithContentDescription("下载，月光奏鸣曲").performClick()
-        compose.waitUntil(10_000) { compose.onNodeWithText("保存音乐").isDisplayed() }
+        compose.waitUntil(10_000) {
+            compose.runOnUiThread {
+                val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                insets?.isVisible(WindowInsetsCompat.Type.ime()) != true
+            }
+        }
+        val download = compose.onNodeWithContentDescription("下载，月光奏鸣曲")
+        download.assertIsDisplayed().performClick()
+        try {
+            compose.waitUntil(10_000) { compose.onNodeWithText("保存音乐").isDisplayed() }
+        } catch (failure: Throwable) {
+            screenshot("download-error")
+            compose.onAllNodes(isRoot()).fetchSemanticsNodes().indices.forEach { i ->
+                Log.e("TideTest", compose.onAllNodes(isRoot())[i].printToString(maxDepth = 5).take(3600))
+            }
+            throw failure
+        }
         compose.onNodeWithText("保存音乐").assertIsDisplayed()
         compose.onNodeWithText("MP3").performClick().assertIsSelected()
         compose.onNodeWithText("320").performClick().assertIsSelected()
-        compose.onNodeWithText("下载并转为 MP3").performScrollTo().assertIsEnabled()
+        compose.onNodeWithText("下载并转为 MP3").performScrollTo().assertIsDisplayed().assertIsEnabled()
         screenshot("02-download")
     }
 
