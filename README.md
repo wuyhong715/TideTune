@@ -8,7 +8,11 @@
 
 ## 获取应用
 
-支持 Android 10 及以上的 64 位 ARM 和 x86 设备。进入 [Android 工作流](https://github.com/wuyhong715/TideTune/actions/workflows/android.yml)，选择通过的运行，在 **Artifacts** 中下载 `TideTune-debug`。解压后可见调试版 APK 和 SHA-256 校验文件。安装包使用 CI 调试签名，不同运行的签名可能不同。
+从 [GitHub Releases](https://github.com/wuyhong715/TideTune/releases/latest) 下载正式签名的 APK，支持 Android 10 及以上的 ARM64 和 x86_64 设备。可用同一发布页的 `SHA256SUMS.txt` 校验安装包。
+
+如果之前安装过 Actions 调试版，请先备份需要保留的音频，再卸载调试版并安装正式版。两者的签名不同，无法相互覆盖。卸载会清除应用内的记录，重新安装后可以通过系统文件选择器访问设备上保留的文件。
+
+正式版签名证书的 SHA-256 指纹为 `fbbd7cd05f6bc257b2942099e80a427fe77305d9e1ce001f76e23e04ec2ed7d0`。
 
 ## 使用
 
@@ -62,3 +66,11 @@
 完整验证和 APK 打包只在 GitHub Actions 执行。在工作流页使用 **Run workflow** 可手动触发。设备测试依次在 Android 15 和 Android 10 的 x86_64 模拟器上运行。测试用的 HTTP 客户端在网络边界返回构造的曲目元数据和静音 WAV，不依赖第三方曲库是否在线。
 
 设备测试从搜索框提交关键词，选择 MP3 并启动后台任务，随后用 Android 媒体提取器检查输出，验证清除任务历史会保留文件、确认删除会移除文件。测试还覆盖五种输出编码、播放、离线筛选、切换曲库和预览版下载面板。报告与模拟器截图分别保存在 `TideTune-test-results` 的 `device-checks/api-35` 和 `device-checks/api-29` 目录。
+
+## 维护者发布流程
+
+在 [Android 工作流](https://github.com/wuyhong715/TideTune/actions/workflows/android.yml) 选择 `main` 并手动运行。将 `release_version` 设为与应用 `versionName` 一致的三段数字版本号，如 `0.1.0`。留空时只执行常规验证和调试构建。
+
+正式构建还会执行 Release 变体单元测试和 Lint。独立的签名任务核对包名、版本、调试标志和对齐情况，再通过只允许 `main` 分支使用的 `android-release` 环境签名。密钥库和密码分别保存在环境密钥 `TIDETUNE_KEYSTORE_BASE64` 和 `TIDETUNE_KEYSTORE_PASSWORD` 中。请妥善保留离线备份。
+
+工作流会在 Android 10 和 15 上安装签名后的 APK 并检查首页。所有任务通过后，从 `TideTune-release` 产物取出 APK 与校验文件，用对应提交创建 GitHub Release。
