@@ -118,4 +118,18 @@ class IndexedCatalogTest {
         }
         assertThrows(ServerFailure::class.java) { runBlocking { Downloader(denied).fetch(track, file) { _, _ -> } } }
     }
+
+    @Test fun mediaTypeExceptionIsRestrictedToThePinnedGitHubMirror() {
+        val raw = "application/vnd.github.raw+json; charset=utf-8".toMediaType()
+        val client = fixtureHttp { chain ->
+            chain.reply("").newBuilder().body("".toResponseBody(raw)).build()
+        }
+        for (host in listOf("api.github.com", "example.org")) {
+            val request = okhttp3.Request.Builder().url("https://$host/").head().build()
+            client.newCall(request).execute().use { response ->
+                assertEquals(host == "api.github.com", response.hasAudioType(Source.GAME))
+                assertFalse(response.hasAudioType(Source.ARCHIVE))
+            }
+        }
+    }
 }

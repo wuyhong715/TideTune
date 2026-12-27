@@ -22,9 +22,9 @@ object CatalogProbe {
                         client.newCall(head).execute().use { response ->
                             check(response.isSuccessful) { "HEAD HTTP ${response.code}" }
                             val type = response.header("Content-Type").orEmpty().substringBefore(';')
-                            check(type.startsWith("audio/") || type in setOf("application/ogg", "application/octet-stream")) {
-                                "Unexpected response type: $type"
-                            }
+                            check(response.hasAudioType(source)) { "Unexpected response type: $type" }
+                            val bytes = response.header("Content-Length")?.toLongOrNull()
+                            check(first.bytes <= 0 || bytes == null || bytes == first.bytes) { "File size changed" }
                             println("$source · ${page.tracks.size} results · ${first.rights} · ${response.code} $type")
                         }
                     } catch (e: Exception) {

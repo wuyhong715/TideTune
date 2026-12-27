@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okio.ByteString.Companion.toByteString
 import java.io.File
 import java.io.IOException
@@ -47,6 +48,15 @@ suspend fun copyAudio(
     bytes
 }
 
+/** The public GitHub Contents API uses its raw media type even for a binary file. */
+internal fun Response.hasAudioType(source: Source): Boolean {
+    val type = body.contentType() ?: return false
+    if (type.type == "audio") return true
+    if (type.type != "application") return false
+    return type.subtype in setOf("ogg", "octet-stream", "x-flac", "flac") ||
+        (source == Source.GAME && request.url.host == "api.github.com" && type.subtype == "vnd.github.raw+json")
+}
+
 class Downloader(private val http: OkHttpClient) {
     suspend fun fetch(track: Track, destination: File, onProgress: CopyProgress) = coroutineScope {
         require(!track.local)
@@ -57,12 +67,9 @@ class Downloader(private val http: OkHttpClient) {
             try {
                 call.execute().use { response ->
                     if (response.code != 200) throw ServerFailure(response.code)
-                    val type = response.body.contentType()
-                    val githubRaw = track.source == Source.GAME && response.request.url.host == "api.github.com" &&
-                        type?.type == "application" && type.subtype == "vnd.github.raw+json"
-                    if (type != null && !githubRaw && type.type != "audio" && type.subtype !in
-                        setOf("ogg", "octet-stream", "x-flac", "flac")
-                    ) throw InvalidAudio("来源未返回音频文件")
+                    if (response.body.contentType() != null && !response.hasAudioType(track.source)) {
+                        throw InvalidAudio("来源未返回音频文件")
+                    }
                     val size = response.body.contentLength()
                     if (size > 0 && track.bytes > 0 && size != track.bytes) {
                         throw InvalidAudio("源文件已更新，请重新搜索")

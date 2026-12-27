@@ -23,6 +23,7 @@ import io.github.wuyhong715.tidetune.engine.Transfer
 import io.github.wuyhong715.tidetune.work.Stage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +38,28 @@ class TideFlowTest {
 
     @Before fun waitForInteractiveActivity() {
         compose.waitUntil(15_000) { compose.runOnUiThread { compose.activity.hasWindowFocus() } }
+    }
+
+    @Test fun gameMirrorFallbackPlaysAndSavesTheVerifiedRecording() {
+        val app = testApp
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[TideModel::class.java] }
+        val content = silence(6)
+        val track = testTrack(6).copy(
+            id = "game:" + content.toByteString().sha256().hex(),
+            source = Source.GAME, uri = fixtureMirror, page = "https://opengameart.org/content/fixture",
+        )
+        val file = File(app.cacheDir, "mirror-fallback.wav")
+        try {
+            compose.runOnUiThread { model.dispatch(Action.Play(listOf(track))) }
+            compose.waitUntil(20_000) {
+                model.playing.value.track?.id == track.id && model.playing.value.active && model.position.value > 0
+            }
+            runBlocking(Dispatchers.IO) { app.downloader.fetch(track, file) { _, _ -> } }
+            assertTrue(content.contentEquals(file.readBytes()))
+        } finally {
+            compose.runOnUiThread { model.dispatch(Action.Stop) }
+            file.delete()
+        }
     }
 
     @Test fun selectAndSwitchNewSourcesWithoutRetypingTheQuery() {

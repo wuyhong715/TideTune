@@ -10,6 +10,9 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.IOException
 
+internal val fixtureCommit = "b".repeat(40)
+internal val fixtureMirror = "https://raw.githubusercontent.com/zuujis-cc0/opengameart-music/$fixtureCommit/fixture/test.wav"
+
 class TideTestRunner : AndroidJUnitRunner() {
     override fun newApplication(cl: ClassLoader, name: String, context: Context): Application =
         super.newApplication(cl, FixtureApplication::class.java.name, context)
@@ -21,6 +24,14 @@ class FixtureApplication : TideApplication() {
         musicHttpClient().newBuilder().addInterceptor { chain ->
             val url = chain.request().url
             val body = when {
+                url.toString() == fixtureMirror ->
+                    return@addInterceptor Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                        .code(503).message("Unavailable").body("".toResponseBody()).build()
+                url.host == "api.github.com" &&
+                    url.encodedPath == "/repos/zuujis-cc0/opengameart-music/contents/fixture/test.wav" &&
+                    url.queryParameter("ref") == fixtureCommit &&
+                    chain.request().header("Accept") == "application/vnd.github.raw+json" ->
+                    silence(6).toResponseBody("application/vnd.github.raw+json; charset=utf-8".toMediaType())
                 url.host == "archive.org" && url.encodedPath == "/advancedsearch.php" &&
                     url.queryParameter("q")?.contains("title:\"piano\"") == true -> {
                     """{"response":{"numFound":1,"docs":[{"identifier":"fixture",
