@@ -44,8 +44,8 @@ class TideFlowTest {
             }
         }
         val download = compose.onNodeWithContentDescription("下载，月光奏鸣曲")
-        download.assertIsDisplayed().performClick()
         try {
+            download.assertIsDisplayed().performClick()
             compose.waitUntil(10_000) { compose.onNodeWithText("保存音乐").isDisplayed() }
         } catch (failure: Throwable) {
             screenshot("download-error")

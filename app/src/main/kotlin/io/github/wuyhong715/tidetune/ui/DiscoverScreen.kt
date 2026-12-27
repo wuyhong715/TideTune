@@ -64,7 +64,9 @@ internal fun DiscoverScreen(
             dispatch(Action.Search(value))
         }
     }
-    LaunchedEffect(search.submitted, search.source) { list.scrollToItem(0) }
+    // Search history and the landing page share suggestion chips. Reset their scroll
+    // anchor as the keyboard closes so the featured controls return to the screen.
+    LaunchedEffect(search.submitted, search.source, showHistory) { list.scrollToItem(0) }
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp).heightIn(min = 66.dp),
@@ -173,7 +175,7 @@ internal fun DiscoverScreen(
                         )
                     }
                 }
-                item("suggestions") {
+                item(if (showHistory) "history-suggestions" else "suggestions") {
                     if (showHistory) BlockHeading("试试这些", Modifier.padding(horizontal = 20.dp))
                     else Spacer(Modifier.height(16.dp))
                     SearchChips(suggestions, startSearch)
