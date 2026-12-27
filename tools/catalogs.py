@@ -8,6 +8,8 @@ import io
 import json
 import re
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -28,15 +30,23 @@ def clean(value):
 
 
 def read(path, url, size_limit):
-    if not path.exists():
+    if path.is_file():
+        return path.read_bytes()
+    for attempt in range(3):
         request = urllib.request.Request(url, headers={"User-Agent": "TideTune catalog builder/0.2"})
-        with urllib.request.urlopen(request, timeout=45) as response:
-            data = response.read(size_limit + 1)
-        if len(data) > size_limit:
-            raise ValueError("Unexpectedly large metadata file")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    return path.read_bytes()
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                data = response.read(size_limit + 1)
+            break
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt == 2 or isinstance(error, urllib.error.HTTPError) and error.code < 500:
+                raise
+            time.sleep(2 ** attempt)
+    if len(data) > size_limit:
+        raise ValueError("Unexpectedly large metadata file")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return data
 
 
 def jukebox(cache, digest):
@@ -110,22 +120,30 @@ def game(cache, repos):
         yield digest, repo, ref, path, size, title[:200], artist[:100]
 
 
-def build(cache):
+def build(cache, check):
     lock = json.loads((HERE / "catalogs.lock.json").read_text(encoding="utf-8"))
     OUTPUT.mkdir(parents=True, exist_ok=True)
     for name, entries in (("jukebox", jukebox(cache, lock["jukebox_sha256"])),
                           ("game", game(cache, lock["game_commits"]))):
-        rows = sorted(entries, key=lambda r: (r[-2 if name == "game" else 3].lower(), r[0]))
+        title_index = 5 if name == "game" else 3
+        rows = sorted(entries, key=lambda r: (r[title_index].lower(), r[0]))
         if not rows:
             raise ValueError(f"Missing metadata for {name}")
         text = "".join("\t".join(map(str, row)) + "\n" for row in rows)
-        (OUTPUT / f"{name}.tsv").write_bytes(text.encode("utf-8"))
-        print(f"{name}: {len(rows)} entries")
+        path = OUTPUT / f"{name}.tsv"
+        content = text.encode("utf-8")
+        if check:
+            if path.read_bytes() != content:
+                raise ValueError(f"Index differs from the specified metadata: {path}")
+        else:
+            path.write_bytes(content)
+        print(f"{name}: {len(rows)} entries, sha256={hashlib.sha256(content).hexdigest()}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, help="Reuse a directory of downloaded metadata")
+    parser.add_argument("--check", action="store_true", help="Verify existing files without replacing them")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        build(args.cache or Path(directory))
+        build(args.cache or Path(directory), args.check)

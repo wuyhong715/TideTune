@@ -6,11 +6,14 @@
 | --- | --- | --- |
 | [Wikimedia MediaWiki](https://github.com/wikimedia/mediawiki) / [CirrusSearch](https://github.com/wikimedia/mediawiki-extensions-CirrusSearch) | 通过公开 Action API 检索音频与许可元数据 | 远程服务，未嵌入服务器代码 |
 | [WordPress/Openverse](https://github.com/WordPress/openverse) | 通过公开 API 检索 Freesound 的 CC0 预览音频 | 远程服务，未嵌入服务器代码 |
+| [Internet Archive](https://archive.org/developers/metadata.html) | Advanced Search 及 Metadata API | 仅选择标注 [CC0](https://creativecommons.org/publicdomain/zero/1.0/) 的音频条目及其原文件 |
+| [Library of Congress National Jukebox](https://data.labs.loc.gov/jukebox/README.html) | 历史录音元数据和 MP3 文件链接 | 选自馆方根据日期判定在美国属于公有领域的 1900–1922 年录音数据集，[权利说明](https://www.loc.gov/collections/national-jukebox/about-this-collection/rights-and-access/) |
+| [OpenGameArt](https://opengameart.org/) 和 [zuujis-cc0](https://github.com/zuujis-cc0/free-game-assets) | 公开 CC0 配乐目录与下载地址 | 独立的 GitHub 镜像，按[提交清单](tools/catalogs.lock.json)固定版本，保留原作者及条目来源 |
 | [Retrofit 3.0.0](https://github.com/square/retrofit) | Kotlin 挂起式搜索请求 | Apache-2.0 |
 | [OkHttp 5.3.2](https://github.com/square/okhttp) 与 [Okio](https://github.com/square/okio) | 流式下载、播放数据源、网络请求 | Apache-2.0 |
 | [jsoup 1.21.2](https://github.com/jhy/jsoup) | 将作者和标题的 HTML 元数据解析为纯文本 | [MIT](app/src/main/assets/licenses/jsoup.txt) |
 
-[精选目录](app/src/main/assets/collection.json) 逐项列出原始文件链接、来源页、许可标识和标题。应用分发包不含这些录音。曲目图片为本项目绘制的示意封面。来源方的许可标识可能更新，实际使用请复核录音来源页。
+[精选目录](app/src/main/assets/collection.json) 逐项列出原始文件链接、来源页、许可标识和标题。[离线索引](app/src/main/assets/catalogs) 仅含检索和定位文件需要的元数据，生成步骤见[索引说明](tools/README.md)。应用分发包不含这些录音。曲目图片为本项目绘制的示意封面。来源方的许可标识可能更新，实际使用请复核录音来源页。
 
 ## Android 与媒体
 

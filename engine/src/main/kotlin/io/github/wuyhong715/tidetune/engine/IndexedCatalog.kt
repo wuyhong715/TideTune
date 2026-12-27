@@ -15,37 +15,51 @@ private fun normalized(text: String): String = Normalizer.normalize(text.lowerca
 
 /** Keep only searchable text and raw rows. Build URLs and Tracks for the requested page on demand. */
 internal class IndexedCatalog(private val open: (String) -> InputStream) {
-    private data class Row(val data: String, val terms: String)
+    private data class Row(val data: String, val title: String, val terms: String)
 
-    private val jukebox by lazy { read("jukebox.tsv", 2) }
-    private val games by lazy { read("game.tsv", 3) }
+    private val jukebox by lazy { read("jukebox.tsv", 3) { f -> "${f[2]} ${f[4]} ${f[5]} mp3" } }
+    private val games by lazy { read("game.tsv", 5) { f -> "${f[3]} ${f[6]}" } }
 
-    private fun read(file: String, firstField: Int): List<Row> = open(file).bufferedReader().useLines { lines ->
+    private fun read(
+        file: String,
+        titleIndex: Int,
+        keywords: (List<String>) -> String,
+    ): List<Row> = open(file).bufferedReader().useLines { lines ->
         lines.filter(String::isNotBlank).map { data ->
-            var terms = data
-            repeat(firstField) { terms = terms.substringAfter('\t') }
-            Row(data, normalized(terms))
+            val fields = data.split('\t')
+            val title = normalized(fields[titleIndex])
+            Row(data, title, title + " " + normalized(keywords(fields)))
         }.toList()
     }
 
     suspend fun search(source: Source, term: String, cursor: Int): SearchPage {
-        val terms = normalized(term).split(' ').filter(String::isNotEmpty)
-        if (terms.isEmpty()) return SearchPage(emptyList(), null)
+        val query = normalized(term)
+        if (query.isEmpty()) return SearchPage(emptyList(), null)
+        val terms = query.split(' ')
         val rows = when (source) {
             Source.JUKEBOX -> jukebox
             Source.GAME -> games
             else -> error("无此离线目录")
         }
-        val result = mutableListOf<Track>()
-        for (i in cursor until rows.size) {
+        // Prefer titles over hits in collection folders, artist credits and instrumentation.
+        val matches = List(4) { mutableListOf<String>() }
+        val prefix = "$query "
+        for (i in rows.indices) {
             if (i % 128 == 0) currentCoroutineContext().ensureActive()
             val row = rows[i]
             if (!terms.all { it in row.terms }) continue
-            val track = indexedTrack(source, row.data)
-            if (result.size == PAGE_SIZE) return SearchPage(result, i)
-            result += track
+            val rank = when {
+                row.title == query -> 0
+                row.title.startsWith(prefix) -> 1
+                terms.all { it in row.title } -> 2
+                else -> 3
+            }
+            matches[rank].add(row.data)
         }
-        return SearchPage(result, null)
+        val result = matches.asSequence().flatten().drop(cursor).take(PAGE_SIZE)
+            .map { indexedTrack(source, it) }.toList()
+        val next = (cursor + result.size).takeIf { it < matches.sumOf { group -> group.size } }
+        return SearchPage(result, next)
     }
 }
 

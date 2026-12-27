@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
@@ -38,14 +39,23 @@ class MusicLibrary(private val context: Context) {
             Media._ID, Media.DISPLAY_NAME, Media.TITLE, Media.ARTIST, Media.DURATION, Media.SIZE,
         )
         val result = mutableListOf<Track>()
+        val upgrades = lazy { metadata.edit() }
         val selection = "${Media.RELATIVE_PATH}=? AND ${Media.IS_PENDING}=0 AND ${Media.OWNER_PACKAGE_NAME}=?"
         resolver.query(
             collection, columns, selection, arrayOf(folder, context.packageName),
             "${Media.DATE_ADDED} DESC, ${Media._ID} DESC",
         )?.use { cursor ->
             while (cursor.moveToNext()) {
+                currentCoroutineContext().ensureActive()
                 val uri = ContentUris.withAppendedId(collection, cursor.getLong(0)).toString()
-                val record = metadata.getString(uri, null)?.let { runCatching { Track.decode(it) }.getOrNull() }
+                val raw = metadata.getString(uri, null)
+                val record = raw?.let { runCatching { Track.decode(it) }.getOrNull() }
+                // Upgrade 0.1 records once, including a zero when Android cannot read the format.
+                val hz = if (raw != null && record?.sampleRateHz == 0 && !JSONObject(raw).has("sampleRateHz")) {
+                    readSampleRate { setDataSource(context, Uri.parse(uri), null) }.also { rate ->
+                        upgrades.value.putString(uri, record.copy(sampleRateHz = rate).encode())
+                    }
+                } else record?.sampleRateHz ?: 0
                 val name = cursor.getString(1).orEmpty()
                 val storedArtist = cursor.getString(3).orEmpty().takeUnless { it == "<unknown>" }.orEmpty()
                 result += Track(
@@ -61,10 +71,11 @@ class MusicLibrary(private val context: Context) {
                     durationMs = cursor.getLong(4).takeIf { it > 0 } ?: record?.durationMs ?: 0,
                     bytes = cursor.getLong(5).coerceAtLeast(0),
                     art = record?.art ?: uri.hashCode().and(7),
-                    sampleRateHz = record?.sampleRateHz ?: 0,
+                    sampleRateHz = hz,
                 )
             }
         }
+        if (upgrades.isInitialized()) upgrades.value.apply()
         result
     }
 

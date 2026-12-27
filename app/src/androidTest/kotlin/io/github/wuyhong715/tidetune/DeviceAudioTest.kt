@@ -168,8 +168,14 @@ class DeviceAudioTest {
                     Transfer(testTrack(3), Export(AudioFormat.ORIGINAL)), fixture,
                 ) { _, _ -> }
                 created.add(original)
+                // Simulate upgrading from 0.1, which did not record the original sample rate.
+                val index = app.getSharedPreferences("audio_index", Context.MODE_PRIVATE)
+                val old = JSONObject(requireNotNull(index.getString(original.toString(), null)))
+                old.remove("sampleRateHz")
+                index.edit().putString(original.toString(), old.toString()).apply()
                 val local = app.library.list().first { it.uri == original.toString() }
                 assertEquals(44_100, local.sampleRateHz)
+                assertEquals(44_100, Track.decode(requireNotNull(index.getString(local.uri, null))).sampleRateHz)
                 val task = Transfer(local, Export(AudioFormat.MP3, 128, 32_000))
                 assertTrue(app.queue.enqueue(task))
                 val items = withTimeout(90_000) {

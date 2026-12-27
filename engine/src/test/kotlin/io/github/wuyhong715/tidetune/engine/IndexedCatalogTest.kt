@@ -47,6 +47,17 @@ class IndexedCatalogTest {
         assertTrue(catalog.search(Source.GAME, "像素").tracks.isNotEmpty())
     }
 
+    @Test fun ranksTitlesAboveCreditsAndDoesNotSearchByteCounts() = runBlocking {
+        val labels = listOf("Other", "Quiet Piano", "Piano Solo", "Piano")
+        val index = labels.mapIndexed { i, title ->
+            val digest = i.toString().repeat(64)
+            "$digest\topengameart-music\t${"a".repeat(40)}\tstage/run$i.ogg\t34917\t$title\tPiano"
+        }.joinToString("\n")
+        val source = Catalog(http) { index.byteInputStream() }
+        assertEquals(labels.reversed(), source.search(Source.GAME, "钢琴").tracks.map { it.title })
+        assertTrue(source.search(Source.GAME, "34917").tracks.isEmpty())
+    }
+
     @Test fun refusesMislabelledSourcesAndWronglyPinnedPaths() = runBlocking {
         val game = catalog.search(Source.GAME, "钢琴").tracks.first()
         val historic = catalog.search(Source.JUKEBOX, "钢琴").tracks.first()

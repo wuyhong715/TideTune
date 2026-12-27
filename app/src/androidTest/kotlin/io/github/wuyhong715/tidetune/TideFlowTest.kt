@@ -56,6 +56,11 @@ class TideFlowTest {
             assertEquals(null, search.error)
             assertTrue(search.results.isNotEmpty())
             assertTrue(search.results.all { it.source == source })
+            val title = search.results.first().title
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText(title)[0].isDisplayed()
+            }
         }
         try {
             openSources()
@@ -135,8 +140,6 @@ class TideFlowTest {
         compose.onNodeWithText("FLAC").performClick().assertIsSelected()
         compose.onNodeWithText("比特率").assertDoesNotExist()
         compose.onNodeWithText("192").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithText("开始转码").performScrollTo()
-        screenshot("06-sample-rates")
         compose.onNodeWithText("M4A").performScrollTo().performClick()
         compose.onNodeWithText("自动").assertIsSelected()
         compose.onNodeWithContentDescription("96 kHz").performScrollTo().performClick().assertIsSelected()
@@ -149,14 +152,67 @@ class TideFlowTest {
         compose.onNodeWithText("暂无任务").assertExists()
     }
 
+    private fun grantNotifications() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+                testApp.packageName, Manifest.permission.POST_NOTIFICATIONS,
+            )
+        }
+    }
+
+    @Test fun localWavToHighRateFlacThroughTheConverter() {
+        grantNotifications()
+        val app = testApp
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[TideModel::class.java] }
+        val local = runBlocking(Dispatchers.IO) {
+            val wav = File(app.cacheDir, "rate-source.wav").apply { writeBytes(silence(3)) }
+            try {
+                val task = Transfer(testTrack(3).copy(title = "本地静音样本"), Export(AudioFormat.ORIGINAL))
+                val uri = app.library.publish(task, wav) { _, _ -> }
+                app.library.list().first { it.uri == uri.toString() }
+            } finally {
+                wav.delete()
+            }
+        }
+        try {
+            compose.onNodeWithText("转码").performClick()
+            compose.onNodeWithText("从本地曲库选择").performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText(local.title).isDisplayed() }
+            compose.onNodeWithText(local.title).performClick()
+            compose.waitUntil(10_000) { model.state.value.input?.uri == local.uri }
+            compose.onNodeWithText("44.1 kHz", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("FLAC").performClick()
+            compose.onNodeWithContentDescription("96 kHz").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithText("开始转码").performScrollTo().assertIsEnabled()
+            screenshot("06-sample-rates")
+            compose.onNodeWithText("开始转码").performClick()
+            compose.waitUntil(90_000) {
+                model.state.value.jobs.any { it.transfer.track.id == local.id && it.stage.finished }
+            }
+            val item = model.state.value.jobs.single { it.transfer.track.id == local.id }
+            assertEquals(item.error.orEmpty(), Stage.DONE, item.stage)
+            assertEquals(Export(AudioFormat.FLAC, sampleRateHz = 96_000), item.transfer.export)
+            compose.waitUntil(10_000) { model.state.value.files.any { it.uri == item.output } }
+            val converted = model.state.value.files.single { it.uri == item.output }
+            assertEquals("flac", converted.ext)
+            assertEquals(96_000, converted.sampleRateHz)
+            val original = app.contentResolver.openInputStream(Uri.parse(local.uri))!!.use { it.readBytes() }
+            assertTrue(silence(3).contentEquals(original))
+        } finally {
+            runBlocking(Dispatchers.IO) {
+                val own = model.state.value.jobs.filter { it.transfer.track.id == local.id }
+                own.filterNot { it.stage.finished }.forEach { app.queue.cancel(it.id) }
+                app.queue.clearFinished(own, null)
+                val uris = own.mapNotNull { it.output } + local.uri
+                app.library.list().filter { it.uri in uris }.forEach { app.library.delete(it) }
+            }
+        }
+    }
+
     @Test fun searchDownloadTranscodeAndFindInLibrary() {
         val app = testApp
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[TideModel::class.java] }
-        if (Build.VERSION.SDK_INT >= 33) {
-            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
-                app.packageName, Manifest.permission.POST_NOTIFICATIONS,
-            )
-        }
+        grantNotifications()
         val title = "静音样本"
         try {
             compose.onNodeWithContentDescription("搜索音乐").performTextInput(title)
@@ -265,6 +321,8 @@ class TideFlowTest {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.waitForIdleSync()
+        // Wait for the system compositor to display newly opened dialogs and list content.
+        instrumentation.uiAutomation.waitForIdle(250, 5_000)
         val screen = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         val gallery = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val values = ContentValues().apply {
