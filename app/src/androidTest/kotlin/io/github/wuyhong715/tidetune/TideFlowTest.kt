@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import android.view.Choreographer
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.*
@@ -18,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.wuyhong715.tidetune.engine.AudioFormat
 import io.github.wuyhong715.tidetune.engine.Export
+import io.github.wuyhong715.tidetune.engine.MusicPlatform
 import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Transfer
 import io.github.wuyhong715.tidetune.work.Stage
@@ -31,6 +33,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class TideFlowTest {
@@ -156,6 +160,67 @@ class TideFlowTest {
         compose.onNodeWithText("44.1").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("下载并转为 MP3").performScrollTo().assertIsDisplayed().assertIsEnabled()
         screenshot("02-download")
+    }
+
+    @Test fun configureSearchSwitchAndClearMusicLibCookie() {
+        val app = testApp as FixtureApplication
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[TideModel::class.java] }
+        val platform = MusicPlatform.NETEASE
+        fun awaitPlatform(expected: MusicPlatform, usesCookie: Boolean) {
+            compose.waitUntil(15_000) {
+                val state = model.state.value.search
+                state.source == expected && state.submitted == "钢琴" && !state.loading
+            }
+            val state = model.state.value.search
+            assertEquals(null, state.error)
+            assertTrue(state.results.isEmpty() && state.songs.isNotEmpty())
+            assertEquals(expected, app.lastPlatform)
+            assertEquals(usesCookie, app.receivedTestCookie)
+            assertTrue(!state.toString().contains("fixture="))
+        }
+        try {
+            compose.onNodeWithText("音源").performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("music-lib").isDisplayed() }
+            compose.onNodeWithText("music-lib").performClick().assertIsSelected()
+            compose.onNodeWithContentDescription("设置网易云音乐 Cookie").performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("网易云音乐 Cookie").isDisplayed() }
+            compose.onNodeWithText("interface3.music.163.com").assertIsDisplayed()
+            compose.onNodeWithText("保存").assertIsNotEnabled()
+            val field = compose.onNodeWithContentDescription("Cookie 输入框")
+            field.performTextInput("invalid")
+            compose.onNodeWithText("保存").performClick()
+            compose.onNodeWithText("请输入单行", substring = true).assertExists()
+            field.performTextReplacement("fixture=netease")
+            compose.onNodeWithText("保存").performClick()
+            compose.waitUntil(15_000) { compose.onNodeWithContentDescription("修改网易云音乐 Cookie").isDisplayed() }
+            compose.onNodeWithContentDescription("设置QQ 音乐 Cookie").assertExists()
+            waitForKeyboardHidden()
+            screenshot("07-musiclib")
+            compose.onNodeWithText("网易云音乐").performClick()
+            compose.onNodeWithText("在网易云音乐中搜索").assertIsDisplayed()
+            compose.onNodeWithText("钢琴").performClick()
+            awaitPlatform(platform, true)
+            compose.waitUntil(10_000) { compose.onNodeWithText("山间晨雾").isDisplayed() }
+            compose.onNodeWithContentDescription("在官网打开，山间晨雾").assertIsDisplayed()
+            compose.onNodeWithContentDescription("下载，山间晨雾").assertDoesNotExist()
+            screenshot("08-platform-results")
+            compose.onNodeWithText("QQ 音乐").performClick()
+            awaitPlatform(MusicPlatform.QQ, false)
+            compose.onNodeWithText("网易云音乐").performClick()
+            awaitPlatform(platform, true)
+            compose.onNodeWithContentDescription("修改网易云音乐 Cookie").performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("清除 Cookie").isDisplayed() }
+            compose.onNodeWithText("替换").assertIsNotEnabled()
+            compose.onNodeWithText("清除 Cookie").performClick()
+            compose.onNodeWithText("确认清除").performClick()
+            compose.waitUntil(15_000) { model.state.value.configuredPlatforms.isEmpty() }
+            awaitPlatform(platform, false)
+            assertEquals(null, app.cookies.read(platform))
+            compose.onNodeWithContentDescription("设置网易云音乐 Cookie").assertExists()
+        } finally {
+            app.cookies.update(platform, null)
+            compose.runOnUiThread { model.dispatch(Action.ClearHistory) }
+        }
     }
 
     @Test fun conversionRequiresInputAndHidesBitratesForLosslessFormats() {
@@ -362,8 +427,19 @@ class TideFlowTest {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.waitForIdleSync()
-        // Wait for the system compositor to display newly opened dialogs and list content.
+        // Compose can be idle before a newly opened dialog has reached SurfaceFlinger.
         instrumentation.uiAutomation.waitForIdle(250, 5_000)
+        val frames = CountDownLatch(4)
+        instrumentation.runOnMainSync {
+            val choreographer = Choreographer.getInstance()
+            choreographer.postFrameCallback(object : Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    frames.countDown()
+                    if (frames.count > 0) choreographer.postFrameCallback(this)
+                }
+            })
+        }
+        check(frames.await(5, TimeUnit.SECONDS))
         val screen = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         val gallery = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val values = ContentValues().apply {

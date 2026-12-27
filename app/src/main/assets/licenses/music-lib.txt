@@ -1,0 +1,11 @@
+musiclib · TideTune 0.3.0
+Standalone search command distributed under the GNU Affero General Public License v3.
+See agpl-3.0.txt for the full license and go.txt for Go and x/text notices.
+
+Command source and build scripts
+https://github.com/wuyhong715/TideTune/tree/main/musiclib
+
+Upstream source (unmodified)
+https://github.com/guohuiyuan/music-lib/tree/cd52402dbd1575adca80284039bf81f45f0192f4
+https://github.com/golang/text/tree/v0.39.0
+https://github.com/golang/go/tree/go1.27.5

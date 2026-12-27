@@ -4,6 +4,8 @@
 
 | 组件或服务 | 用途 | 许可或说明 |
 | --- | --- | --- |
+| [guohuiyuan/music-lib](https://github.com/guohuiyuan/music-lib/tree/cd52402dbd1575adca80284039bf81f45f0192f4) | 独立的 [musiclib 命令](musiclib/)调用网易云音乐、QQ 音乐、酷狗音乐、酷我音乐、JOOX 搜索适配器 | 固定为 `v1.1.3-0.20261223113343-cd52402dbd15`，使用未修改的上游模块。[GNU AGPL v3](app/src/main/assets/licenses/agpl-3.0.txt)，[源码与构建](musiclib/README.md) |
+| [Go 1.27.5](https://github.com/golang/go/tree/go1.27.5) 和 [golang.org/x/text v0.39.0](https://github.com/golang/text/tree/v0.39.0) | musiclib 可执行文件的工具链与依赖 | [BSD-3-Clause](app/src/main/assets/licenses/go.txt) |
 | [Wikimedia MediaWiki](https://github.com/wikimedia/mediawiki) / [CirrusSearch](https://github.com/wikimedia/mediawiki-extensions-CirrusSearch) | 通过公开 Action API 检索音频与许可元数据 | 远程服务，未嵌入服务器代码 |
 | [WordPress/Openverse](https://github.com/WordPress/openverse) | 通过公开 API 检索 Freesound 的 CC0 预览音频 | 远程服务，未嵌入服务器代码 |
 | [Internet Archive](https://archive.org/developers/metadata.html) | Advanced Search 及 Metadata API | 仅选择标注 [CC0](https://creativecommons.org/publicdomain/zero/1.0/) 的音频条目及其原文件 |
@@ -14,6 +16,8 @@
 | [jsoup 1.21.2](https://github.com/jhy/jsoup) | 将作者和标题的 HTML 元数据解析为纯文本 | [MIT](app/src/main/assets/licenses/jsoup.txt) |
 
 [精选目录](app/src/main/assets/collection.json) 逐项列出原始文件链接、来源页、许可标识和标题。[离线索引](app/src/main/assets/catalogs) 仅含检索和定位文件需要的元数据，生成步骤见[索引说明](tools/README.md)。应用分发包不含这些录音。曲目图片为本项目绘制的示意封面。来源方的许可标识可能更新，实际使用请复核录音来源页。
+
+music-lib 平台搜索只展示曲名、作者、专辑和时长等元数据。曲目在平台官方页面打开，未授予任何录音的再分发权。APK 内的 [music-lib 说明](app/src/main/assets/licenses/music-lib.txt)列出搜索工具与上游源代码地址。
 
 ## Android 与媒体
 

@@ -7,12 +7,14 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.wuyhong715.tidetune.engine.AudioFormat
+import io.github.wuyhong715.tidetune.engine.MusicPlatform
 import io.github.wuyhong715.tidetune.engine.Rights
 import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Track
 import io.github.wuyhong715.tidetune.media.Playing
 import io.github.wuyhong715.tidetune.ui.TideScreen
 import io.github.wuyhong715.tidetune.ui.TideTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +23,31 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SearchUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun platformRowsOpenOnlyOfficialPagesAndKeepQueriesOnEmptyResults() {
+        val platform = MusicPlatform.KUWO
+        val songs = runBlocking { testApp.musicLib.search(platform, "钢琴") }
+        var state by mutableStateOf(TideState(testApp.selection, search = SearchState(
+            text = "钢琴", submitted = "钢琴", source = platform, songs = songs,
+        )))
+        val urls = mutableListOf<String>()
+        compose.setContent {
+            TideTheme(dark = true) {
+                TideScreen(
+                    state, playing = Playing(), position = 0, pickFile = {}, share = {},
+                    openUrl = { urls += it }, changeCookie = { _, _ -> false },
+                    dispatch = { error("Platform metadata cannot be played or queued") },
+                )
+            }
+        }
+        compose.onNodeWithText("钢琴样本").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("https://www.kuwo.cn/play_detail/456"), urls)
+            state = state.copy(search = state.search.copy(songs = emptyList()))
+        }
+        compose.onNodeWithText("去官网搜索").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(platform.searchPage("钢琴"), urls.last()) }
+    }
 
     @Test fun submitChangeSourceAndRequestTheDisplayedPreview() {
         val preview = Track(
@@ -36,7 +63,7 @@ class SearchUiTest {
             TideTheme(dark = true) {
                 TideScreen(
                     state = state, playing = Playing(), position = 0,
-                    pickFile = {}, openUrl = {}, share = {},
+                    pickFile = {}, openUrl = {}, share = {}, changeCookie = { _, _ -> false },
                     dispatch = { event ->
                         lastAction = event
                         when (event) {

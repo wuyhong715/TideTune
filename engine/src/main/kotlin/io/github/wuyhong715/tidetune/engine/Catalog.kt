@@ -18,7 +18,7 @@ import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
 
-const val APPLICATION_AGENT = "TideTune/0.2 (https://github.com/wuyhong715/TideTune)"
+const val APPLICATION_AGENT = "TideTune/0.3 (https://github.com/wuyhong715/TideTune)"
 
 fun musicHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(12, TimeUnit.SECONDS)

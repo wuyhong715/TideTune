@@ -7,6 +7,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.wuyhong715.tidetune.engine.CatalogException
 import io.github.wuyhong715.tidetune.engine.InvalidAudio
+import io.github.wuyhong715.tidetune.engine.MusicPlatform
+import io.github.wuyhong715.tidetune.engine.PlatformCookie
+import io.github.wuyhong715.tidetune.engine.PlatformSong
+import io.github.wuyhong715.tidetune.engine.SearchSource
 import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Track
 import io.github.wuyhong715.tidetune.engine.Transfer
@@ -14,13 +18,16 @@ import io.github.wuyhong715.tidetune.media.Playback
 import io.github.wuyhong715.tidetune.work.QueueItem
 import io.github.wuyhong715.tidetune.work.Stage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.util.UUID
 
@@ -34,8 +41,9 @@ enum class Section(val title: String, val icon: Int) {
 data class SearchState(
     val text: String = "",
     val submitted: String = "",
-    val source: Source = Source.COMMONS,
+    val source: SearchSource = Source.COMMONS,
     val results: List<Track> = emptyList(),
+    val songs: List<PlatformSong> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
     val next: Int? = null,
@@ -46,6 +54,7 @@ data class TideState(
     val featured: List<Track>,
     val section: Section = Section.DISCOVER,
     val search: SearchState = SearchState(),
+    val configuredPlatforms: Set<MusicPlatform> = emptySet(),
     val files: List<Track> = emptyList(),
     val input: Track? = null,
     val readingFile: Boolean = false,
@@ -55,8 +64,8 @@ data class TideState(
 sealed interface Action {
     data class Navigate(val section: Section) : Action
     data class Edit(val text: String) : Action
-    data class Search(val text: String, val source: Source? = null) : Action
-    data class SelectSource(val source: Source) : Action
+    data class Search(val text: String, val source: SearchSource? = null) : Action
+    data class SelectSource(val source: SearchSource) : Action
     data object More : Action
     data object ClearSearch : Action
     data object ClearHistory : Action
@@ -92,6 +101,10 @@ class TideModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshLibrary()
+        viewModelScope.launch {
+            val configured = withContext(Dispatchers.IO) { app.cookies.configured() }
+            _state.update { it.copy(configuredPlatforms = configured) }
+        }
         viewModelScope.launch {
             app.queue.items.collect { items ->
                 val previous = state.value.jobs
@@ -156,7 +169,25 @@ class TideModel(application: Application) : AndroidViewModel(application) {
         setSearch { SearchState(text = text.take(120), source = it.source, history = it.history) }
     }
 
-    private fun search(raw: String, source: Source, cursor: Int = 0) {
+    // Keep secrets out of UI state, action traces, history and the work queue.
+    suspend fun changeCookie(platform: MusicPlatform, value: PlatformCookie?): Boolean = viewModelScope.async {
+        try {
+            val configured = withContext(Dispatchers.IO) {
+                app.cookies.update(platform, value)
+                app.cookies.configured()
+            }
+            _state.update { it.copy(configuredPlatforms = configured) }
+            val current = state.value.search
+            if (current.source == platform && current.submitted.isNotBlank()) search(current.submitted, platform)
+            true
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            false
+        }
+    }.await()
+
+    private fun search(raw: String, source: SearchSource, cursor: Int = 0) {
         val query = raw.trim().take(120)
         if (query.isBlank()) return
         searchJob?.cancel()
@@ -169,12 +200,20 @@ class TideModel(application: Application) : AndroidViewModel(application) {
         setSearch { SearchState(query, query, source, immediate, loading = true, history = history) }
         searchJob = viewModelScope.launch {
             try {
-                val page = app.catalog.search(source, query, cursor)
-                setSearch { current ->
-                    current.copy(
-                        loading = false, results = (immediate + page.tracks).distinctBy { it.id },
-                        next = page.next?.takeIf { it > cursor },
-                    )
+                when (source) {
+                    is MusicPlatform -> {
+                        val songs = app.musicLib.search(source, query)
+                        setSearch { it.copy(loading = false, songs = songs) }
+                    }
+                    is Source -> {
+                        val page = app.catalog.search(source, query, cursor)
+                        setSearch { current ->
+                            current.copy(
+                                loading = false, results = (immediate + page.tracks).distinctBy { it.id },
+                                next = page.next?.takeIf { it > cursor },
+                            )
+                        }
+                    }
                 }
             } catch (cancel: CancellationException) {
                 throw cancel

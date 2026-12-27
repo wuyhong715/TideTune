@@ -30,3 +30,11 @@ tasks.register<JavaExec>("catalogProbe") {
     mainClass.set("io.github.wuyhong715.tidetune.engine.CatalogProbe")
     maxHeapSize = "128m"
 }
+
+tasks.register<JavaExec>("musicLibProbe") {
+    group = "verification"
+    description = "Report live music-lib search availability without sending cookies or accessing audio."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("io.github.wuyhong715.tidetune.engine.MusicLibProbe")
+    maxHeapSize = "128m"
+}

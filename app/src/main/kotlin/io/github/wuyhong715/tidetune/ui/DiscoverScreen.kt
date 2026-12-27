@@ -3,6 +3,7 @@ package io.github.wuyhong715.tidetune.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,11 +33,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wuyhong715.tidetune.Action
 import io.github.wuyhong715.tidetune.R
 import io.github.wuyhong715.tidetune.SearchState
+import io.github.wuyhong715.tidetune.engine.MusicPlatform
+import io.github.wuyhong715.tidetune.engine.PlatformSong
+import io.github.wuyhong715.tidetune.engine.SearchSource
 import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Track
 import io.github.wuyhong715.tidetune.media.Playing
@@ -49,15 +54,20 @@ internal fun DiscoverScreen(
     dispatch: (Action) -> Unit,
     onDetails: (Track) -> Unit,
     onAbout: () -> Unit,
+    configured: Set<MusicPlatform>,
+    changeCookie: CookieChange,
+    openUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val focus = LocalFocusManager.current
     var editing by remember { mutableStateOf(false) }
     var showSources by rememberSaveable { mutableStateOf(false) }
+    var configuring by remember { mutableStateOf<MusicPlatform?>(null) }
+    val platform = search.source as? MusicPlatform
     val list = rememberLazyListState()
     val submitted = search.submitted.isNotBlank()
     val showHistory = !submitted && (editing || search.text.isNotBlank())
-    val selectSource: (Source) -> Unit = { source ->
+    val selectSource: (SearchSource) -> Unit = { source ->
         showSources = false
         if (source != search.source) {
             focus.clearFocus()
@@ -65,7 +75,10 @@ internal fun DiscoverScreen(
             else dispatch(Action.SelectSource(source))
         }
     }
-    if (showSources) SourceSheet(search.source, selectSource) { showSources = false }
+    if (showSources) SourceSheet(search.source, configured, selectSource, { configuring = it }) { showSources = false }
+    configuring?.let { item ->
+        CookieSettings(item, item in configured, changeCookie) { configuring = null }
+    }
     BackHandler(editing && search.text.isBlank()) { focus.clearFocus() }
     val startSearch: (String) -> Unit = { value ->
         if (value.isNotBlank()) {
@@ -108,10 +121,21 @@ internal fun DiscoverScreen(
             if (submitted) {
                 item(key = "source") {
                     SourceTabs(search.source, selectSource)
-                    Text(
-                        search.source.note, Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                        fontSize = 13.sp, color = colors.onSurfaceVariant,
-                    )
+                    if (platform != null) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("music-lib · 点曲目在官网打开", Modifier.weight(1f),
+                                fontSize = 13.sp, color = colors.onSurfaceVariant)
+                            CookieButton(platform, platform in configured, { configuring = platform })
+                        }
+                    } else {
+                        Text(
+                            (search.source as Source).note, Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            fontSize = 13.sp, color = colors.onSurfaceVariant,
+                        )
+                    }
                     if (search.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                 }
                 if (search.error != null) {
@@ -131,7 +155,21 @@ internal fun DiscoverScreen(
                         }
                     }
                 }
-                if (search.results.isEmpty() && !search.loading && search.error == null) {
+                if (platform != null && !search.loading && search.songs.isEmpty()) {
+                    item(key = "platform-empty") {
+                        EmptyView(
+                            platform.icon,
+                            if (search.error == null) "平台未返回可展示的曲目" else "也可以在官网搜索",
+                            "可更换关键词或音源，也可前往${platform.label}继续搜索「${search.submitted}」。",
+                        ) {
+                            OutlinedButton(onClick = { openUrl(platform.searchPage(search.submitted)) }) {
+                                Text("去官网搜索")
+                                Spacer(Modifier.width(6.dp))
+                                Glyph(R.drawable.ic_external_link, size = 16.dp)
+                            }
+                        }
+                    }
+                } else if (platform == null && search.results.isEmpty() && !search.loading && search.error == null) {
                     item(key = "empty") {
                         EmptyView(
                             R.drawable.ic_search, "未找到可用的录音",
@@ -139,6 +177,9 @@ internal fun DiscoverScreen(
                             else "换一个曲名或作者，或切换上方曲库再试。",
                         )
                     }
+                }
+                itemsIndexed(search.songs, key = { _, song -> "${song.platform.key}:${song.id}" }) { index, song ->
+                    PlatformSongRow(song, index + 1, { openUrl(song.page) })
                 }
                 itemsIndexed(search.results, key = { _, track -> track.id }) { index, track ->
                     TrackRow(
@@ -168,7 +209,25 @@ internal fun DiscoverScreen(
                         Spacer(Modifier.height(12.dp))
                     }
                 }
-                if (!showHistory) {
+                if (!showHistory && platform != null) {
+                    item("platform") {
+                        SourceTabs(platform, selectSource)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)
+                                .background(colors.primaryContainer, RoundedCornerShape(19.dp))
+                                .padding(start = 16.dp, end = 6.dp, top = 15.dp, bottom = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Glyph(platform.icon, tint = colors.onPrimaryContainer, size = 24.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(platform.label, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
+                                Text("music-lib · 在官网打开曲目", fontSize = 12.sp, color = colors.onPrimaryContainer)
+                            }
+                            CookieButton(platform, platform in configured, { configuring = platform })
+                        }
+                    }
+                } else if (!showHistory) {
                     item("hero") {
                         val track = featured.first()
                         val active = playing.active && playing.track?.id == track.id
@@ -183,14 +242,14 @@ internal fun DiscoverScreen(
                     }
                 }
                 item(if (showHistory) "history-suggestions" else "suggestions") {
-                    if (showHistory) BlockHeading("试试这些", Modifier.padding(horizontal = 20.dp))
+                    if (showHistory || platform != null) BlockHeading("试试这些", Modifier.padding(horizontal = 20.dp))
                     else Spacer(Modifier.height(16.dp))
                     SearchChips(search.source.suggestions(), startSearch)
                     Spacer(Modifier.height(10.dp))
                 }
                 if (!showHistory) {
                     item("selection-title") {
-                        BlockHeading("精选曲目", Modifier.padding(start = 20.dp, end = 12.dp)) {
+                        BlockHeading(if (platform == null) "精选曲目" else "开放音源精选", Modifier.padding(start = 20.dp, end = 12.dp)) {
                             SmallAction(
                                 "播放全部", { dispatch(Action.Play(featured.drop(1))) },
                                 icon = R.drawable.ic_list_music,
@@ -207,6 +266,32 @@ internal fun DiscoverScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlatformSongRow(song: PlatformSong, number: Int, open: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "在${song.platform.label}打开", onClick = open)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
+        Box(
+            Modifier.size(46.dp).background(colors.surfaceVariant, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(number.toString().padStart(2, '0'), fontWeight = FontWeight.Bold, color = colors.primary)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(song.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(song.artist, song.album).filter(String::isNotBlank).joinToString(" · ").ifBlank { song.platform.label },
+                fontSize = 13.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (song.durationMs > 0) Text(timeText(song.durationMs), color = colors.onSurfaceVariant, fontSize = 13.sp)
+        Glyph(R.drawable.ic_external_link, description = "在官网打开，${song.title}", tint = colors.primary, size = 18.dp)
     }
 }
 

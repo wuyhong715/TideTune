@@ -1,25 +1,52 @@
 import com.android.build.api.variant.HostTestBuilder
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+abstract class BuildMusicLib : DefaultTask() {
+    @get:InputDirectory abstract val sources: DirectoryProperty
+    @get:OutputDirectory abstract val binaries: DirectoryProperty
+    @get:Inject abstract val runner: ExecOperations
+
+    @TaskAction
+    fun compile() {
+        runner.exec {
+            workingDir(sources.get().asFile)
+            commandLine("bash", "build-android.sh", binaries.get().asFile.absolutePath)
+        }
+    }
+}
+
+val buildMusicLib = tasks.register<BuildMusicLib>("buildMusicLib") {
+    sources.set(rootProject.layout.projectDirectory.dir("musiclib"))
+    binaries.set(layout.buildDirectory.dir("generated/musiclib"))
+}
+
 android {
     namespace = "io.github.wuyhong715.tidetune"
     compileSdk = 36
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "io.github.wuyhong715.tidetune"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "io.github.wuyhong715.tidetune.TideTestRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     buildFeatures { compose = true }
+    packaging.jniLibs {
+        // The standalone search command runs from the installer-managed native directory.
+        useLegacyPackaging = true
+        keepDebugSymbols += "**/libmusiclib.so"
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -29,6 +56,9 @@ android {
 
 // AGP 9 enables host tests only for the instrumentation build type by default.
 androidComponents {
+    onVariants {
+        it.sources.jniLibs?.addGeneratedSourceDirectory(buildMusicLib, BuildMusicLib::binaries)
+    }
     beforeVariants(selector().withBuildType("release")) { variant ->
         variant.hostTests.getValue(HostTestBuilder.UNIT_TEST_TYPE).enable = true
     }

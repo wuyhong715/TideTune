@@ -60,6 +60,7 @@ fun TideApp(model: TideModel) {
                 state = state,
                 playing = playing,
                 position = position,
+                changeCookie = model::changeCookie,
                 dispatch = { event ->
                     if (event is Action.Add && Build.VERSION.SDK_INT >= 33 && !askedPermission &&
                         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -109,6 +110,7 @@ internal fun TideScreen(
     pickFile: () -> Unit,
     openUrl: (String) -> Unit,
     share: (Track) -> Unit,
+    changeCookie: CookieChange,
     modifier: Modifier = Modifier,
 ) {
     var detailJson by rememberSaveable { mutableStateOf<String?>(null) }
@@ -143,7 +145,8 @@ internal fun TideScreen(
                         val full = Modifier.fillMaxSize()
                         when (state.section) {
                             Section.DISCOVER -> DiscoverScreen(
-                                state.featured, state.search, playing, dispatch, showOptions, { about = true }, full,
+                                state.featured, state.search, playing, dispatch, showOptions, { about = true },
+                                state.configuredPlatforms, changeCookie, openUrl, full,
                             )
                             Section.LIBRARY -> LibraryScreen(state.files, playing, dispatch, showOptions, full)
                             Section.CONVERT -> ConvertScreen(state.input, state.files, state.readingFile, state.jobs, dispatch, pickFile, full)
@@ -243,6 +246,11 @@ private fun AboutContent(openUrl: (String) -> Unit, modifier: Modifier = Modifie
                 "维基共享资源提供公有领域和 CC0 录音。互联网档案馆和 OpenGameArt 提供 CC0 原文件，Openverse 仅提供 Freesound 的 CC0 MP3 预览版。美国国会图书馆的历史录音在美国属于公有领域。请核对来源页与所在地适用的授权条件。",
                 fontSize = 14.sp, lineHeight = 22.sp, color = colors.onSurfaceVariant,
             )
+            Text("music-lib 与 Cookie", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+            Text(
+                "平台搜索只展示曲目信息，点曲目可前往官网。Cookie 可选，在本机加密保存，仅发送至所选平台的搜索接口。可在「音源」的 music-lib 页面替换或清除。",
+                fontSize = 14.sp, lineHeight = 22.sp, color = colors.onSurfaceVariant,
+            )
             Text("本地处理", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             Text(
                 "国会图书馆和 OpenGameArt 使用离线目录，其他音源会将关键词发往所选服务。搜索记录保存在本机，可随时清空。转码在设备上完成，不上传文件。单个输入文件上限为 1 GB。",
@@ -251,6 +259,9 @@ private fun AboutContent(openUrl: (String) -> Unit, modifier: Modifier = Modifie
             HorizontalDivider(color = colors.outlineVariant)
         }
         MenuLine(R.drawable.ic_external_link, "项目主页", { openUrl("https://github.com/wuyhong715/TideTune") })
+        MenuLine(R.drawable.ic_external_link, "music-lib 搜索组件源码", {
+            openUrl("https://github.com/wuyhong715/TideTune/tree/main/musiclib")
+        })
         MenuLine(R.drawable.ic_external_link, "开源组件与许可", {
             openUrl("https://github.com/wuyhong715/TideTune/blob/main/NOTICE.md")
         })

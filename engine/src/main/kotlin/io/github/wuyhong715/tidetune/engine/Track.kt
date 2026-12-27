@@ -4,7 +4,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.util.Locale
 
-enum class Source { COMMONS, OPENVERSE, ARCHIVE, JUKEBOX, GAME, DEVICE }
+sealed interface SearchSource
+
+enum class Source : SearchSource { COMMONS, OPENVERSE, ARCHIVE, JUKEBOX, GAME, DEVICE }
 enum class Rights { PD, CC0, LOCAL }
 
 internal val archiveIdentifier = Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}")
