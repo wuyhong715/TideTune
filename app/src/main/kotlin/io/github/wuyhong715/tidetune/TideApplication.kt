@@ -11,7 +11,7 @@ import org.json.JSONArray
 
 open class TideApplication : Application() {
     open val http by lazy { musicHttpClient() }
-    val catalog by lazy { Catalog(http) }
+    val catalog by lazy { Catalog(http) { file -> assets.open("catalogs/$file") } }
     val library by lazy { MusicLibrary(this) }
     val queue by lazy { TransferQueue(this) }
     val downloader by lazy { Downloader(http) }

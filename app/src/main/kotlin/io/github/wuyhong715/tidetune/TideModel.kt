@@ -56,6 +56,7 @@ sealed interface Action {
     data class Navigate(val section: Section) : Action
     data class Edit(val text: String) : Action
     data class Search(val text: String, val source: Source? = null) : Action
+    data class SelectSource(val source: Source) : Action
     data object More : Action
     data object ClearSearch : Action
     data object ClearHistory : Action
@@ -111,6 +112,11 @@ class TideModel(application: Application) : AndroidViewModel(application) {
             }
             is Action.Edit -> edit(action.text)
             is Action.Search -> search(action.text, action.source ?: state.value.search.source)
+            is Action.SelectSource -> {
+                require(action.source != Source.DEVICE)
+                searchJob?.cancel()
+                setSearch { SearchState(text = it.text, source = action.source, history = it.history) }
+            }
             Action.ClearSearch -> edit("")
             Action.ClearHistory -> {
                 prefs.edit().remove("history").apply()

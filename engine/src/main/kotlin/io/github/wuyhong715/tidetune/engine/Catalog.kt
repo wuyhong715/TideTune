@@ -14,10 +14,11 @@ import retrofit2.Retrofit
 import retrofit2.http.GET
 import retrofit2.http.QueryMap
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
 
-const val APPLICATION_AGENT = "TideTune/0.1 (https://github.com/wuyhong715/TideTune)"
+const val APPLICATION_AGENT = "TideTune/0.2 (https://github.com/wuyhong715/TideTune)"
 
 fun musicHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(12, TimeUnit.SECONDS)
@@ -25,7 +26,10 @@ fun musicHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .followRedirects(false)
     .addInterceptor { chain ->
         chain.proceed(chain.request().newBuilder().header("User-Agent", APPLICATION_AGENT).build())
-    }.build()
+    }
+    .addInterceptor(ArchiveRedirects)
+    .addInterceptor(GameMirrorFallback)
+    .build()
 
 private interface CatalogApi {
     @GET("https://commons.wikimedia.org/w/api.php")
@@ -39,12 +43,17 @@ data class SearchPage(val tracks: List<Track>, val next: Int?)
 
 class CatalogException(message: String) : IOException(message)
 
-class Catalog(http: OkHttpClient) {
-    private val api = Retrofit.Builder()
+class Catalog(
+    http: OkHttpClient,
+    openIndex: (String) -> InputStream = { throw CatalogException("未安装离线目录") },
+) {
+    private val retrofit = Retrofit.Builder()
         .baseUrl("https://commons.wikimedia.org/")
         .client(http)
         .build()
-        .create(CatalogApi::class.java)
+    private val api = retrofit.create(CatalogApi::class.java)
+    private val archive = ArchiveCatalog(retrofit)
+    private val indexes = IndexedCatalog(openIndex)
 
     suspend fun search(source: Source, query: String, cursor: Int = 0): SearchPage = withContext(Dispatchers.IO) {
         val term = searchTerm(query)
@@ -53,6 +62,8 @@ class Catalog(http: OkHttpClient) {
             when (source) {
                 Source.COMMONS -> commons(term, cursor)
                 Source.OPENVERSE -> openverse(term, cursor + 1)
+                Source.ARCHIVE -> archive.search(term, cursor + 1)
+                Source.JUKEBOX, Source.GAME -> indexes.search(source, term, cursor)
                 Source.DEVICE -> error("本地文件由系统媒体库查询")
             }
         } catch (error: HttpException) {
@@ -186,8 +197,8 @@ internal fun parseOpenverse(data: JSONObject, page: Int): SearchPage {
     return SearchPage(tracks, page.takeIf { it < data.optInt("page_count") })
 }
 
-private fun JSONObject.text(name: String) = if (isNull(name)) "" else optString(name).trim()
-private fun JSONArray?.objects() = if (this == null) emptySequence() else
+internal fun JSONObject.text(name: String) = if (isNull(name)) "" else optString(name).trim()
+internal fun JSONArray?.objects() = if (this == null) emptySequence() else
     (0 until length()).asSequence().mapNotNull { optJSONObject(it) }
 
 private val aliases = mapOf(
@@ -202,6 +213,11 @@ private val aliases = mapOf(
     "古典" to "classical", "管弦乐" to "orchestra", "协奏曲" to "concerto",
     "奏鸣曲" to "sonata", "自然" to "nature", "雨声" to "rain", "海浪" to "waves",
     "氛围" to "ambient", "电子" to "electronic", "民谣" to "folk", "摇滚" to "rock",
+    "歌剧" to "opera", "进行曲" to "march", "圆舞曲" to "waltz", "舞曲" to "dance",
+    "人声" to "vocal", "流行" to "popular", "乐队" to "band", "器乐" to "instrumental",
+    "芯片音乐" to "chiptune", "像素" to "chiptune", "战斗" to "battle", "冒险" to "adventure",
+    "太空" to "space", "森林" to "forest", "奇幻" to "fantasy", "复古" to "retro",
+    "循环" to "loop", "游戏" to "game", "放松" to "relax", "冥想" to "meditation",
 )
 
 internal fun searchTerm(raw: String): String = aliases.entries.fold(raw.trim().take(120)) { text, (cn, en) ->

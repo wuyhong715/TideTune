@@ -5,6 +5,43 @@ import org.junit.Test
 import java.io.File
 
 class AudioExportTest {
+    @Test fun everySampleRateIsPassedInHertzAsAnOutputOption() {
+        assertEquals("自动", sampleRateLabel(0))
+        assertEquals("22.05", sampleRateLabel(22_050))
+        assertEquals("44.1", sampleRateLabel(44_100))
+        assertEquals("192", sampleRateLabel(192_000))
+        val track = fixtureTrack()
+        for (format in AudioFormat.entries.filter { it != AudioFormat.ORIGINAL }) {
+            for (hz in format.sampleRatesHz) {
+                val export = Export(format, sampleRateHz = hz)
+                val args = export.arguments(track, File("input"), File("output")).toList()
+                if (hz == 0) {
+                    assertFalse("-ar" in args)
+                } else {
+                    assertEquals(1, args.count { it == "-ar" })
+                    assertTrue(args.indexOf("-ar") > args.indexOf("-i"))
+                    assertEquals(hz.toString(), args[args.indexOf("-ar") + 1])
+                    assertTrue(export.description.endsWith("${sampleRateLabel(hz)} kHz"))
+                }
+            }
+        }
+    }
+
+    @Test fun incompatibleRatesAreRejectedAndDistinctExportsDoNotCollide() {
+        for ((format, hz) in listOf(
+            AudioFormat.ORIGINAL to 48_000, AudioFormat.MP3 to 96_000, AudioFormat.M4A to 192_000,
+            AudioFormat.FLAC to -1, AudioFormat.WAV to 48, AudioFormat.OPUS to 44_100,
+        )) assertThrows(IllegalArgumentException::class.java) { Export(format, sampleRateHz = hz) }
+        val track = fixtureTrack()
+        val keys = AudioFormat.MP3.sampleRatesHz.map { Transfer(track, Export(AudioFormat.MP3, 192, it)).key }
+        assertEquals("commons:4711|MP3|192", keys.first())
+        assertEquals(4, keys.distinct().size)
+        assertEquals("commons:4711|OPUS|128", Transfer(track, Export(AudioFormat.OPUS)).key)
+        assertEquals("MP3 · 192 kbps · 44.1 kHz", Export(AudioFormat.MP3, 192, 44_100).description)
+        val local = track.copy(sampleRateHz = 44_100)
+        assertEquals(local, Track.decode(local.encode()))
+    }
+
     @Test fun filenamesStayInMusicDirectoryAndPreserveUnicode() {
         val track = fixtureTrack().copy(title = "../月光*|<>:曲 /" + "猫".repeat(150), artist = "")
         val name = Export(AudioFormat.MP3).fileName(track)

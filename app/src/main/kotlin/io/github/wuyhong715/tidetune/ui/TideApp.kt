@@ -240,12 +240,12 @@ private fun AboutContent(openUrl: (String) -> Unit, modifier: Modifier = Modifie
             Brand()
             Text("搜索与下载", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             Text(
-                "维基共享资源提供公有领域和 CC0 录音。Openverse 收录的 Freesound 条目仅提供 CC0 的 MP3 预览版。使用前请在曲目来源页核对授权。",
+                "维基共享资源提供公有领域和 CC0 录音。互联网档案馆和 OpenGameArt 提供 CC0 原文件，Openverse 仅提供 Freesound 的 CC0 MP3 预览版。美国国会图书馆的历史录音在美国属于公有领域。请核对来源页与所在地适用的授权条件。",
                 fontSize = 14.sp, lineHeight = 22.sp, color = colors.onSurfaceVariant,
             )
             Text("本地处理", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             Text(
-                "检索时将关键词发往所选曲库。搜索记录保存在本机，可随时清空。转码在设备上完成，不上传文件。单个输入文件上限为 1 GB。",
+                "国会图书馆和 OpenGameArt 使用离线目录，其他音源会将关键词发往所选服务。搜索记录保存在本机，可随时清空。转码在设备上完成，不上传文件。单个输入文件上限为 1 GB。",
                 fontSize = 14.sp, lineHeight = 22.sp, color = colors.onSurfaceVariant,
             )
             HorizontalDivider(color = colors.outlineVariant)

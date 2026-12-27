@@ -4,6 +4,8 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
@@ -59,6 +61,7 @@ class MusicLibrary(private val context: Context) {
                     durationMs = cursor.getLong(4).takeIf { it > 0 } ?: record?.durationMs ?: 0,
                     bytes = cursor.getLong(5).coerceAtLeast(0),
                     art = record?.art ?: uri.hashCode().and(7),
+                    sampleRateHz = record?.sampleRateHz ?: 0,
                 )
             }
         }
@@ -96,6 +99,7 @@ class MusicLibrary(private val context: Context) {
                 rights = Rights.LOCAL,
                 durationMs = info?.duration ?: 0,
                 bytes = bytes,
+                sampleRateHz = readSampleRate { setDataSource(context, uri, null) },
             )
         } catch (e: Exception) {
             releaseDocument(uri)
@@ -140,6 +144,7 @@ class MusicLibrary(private val context: Context) {
             val record = track.copy(
                 id = uri.toString(), uri = uri.toString(), source = Source.DEVICE, rights = Rights.LOCAL,
                 ext = task.export.extension(track), bytes = output.length(), page = "", keywords = "",
+                sampleRateHz = readSampleRate { setDataSource(output.absolutePath) },
             )
             metadata.edit().putString(uri.toString(), record.encode()).apply()
             val complete = ContentValues().apply { put(Media.IS_PENDING, 0) }
@@ -162,6 +167,22 @@ class MusicLibrary(private val context: Context) {
         metadata.edit().remove(track.uri).apply()
     }
 }
+
+/** Probe the actual first audio stream. Missing platform support must not block FFmpeg imports. */
+private fun readSampleRate(open: MediaExtractor.() -> Unit): Int = runCatching {
+    val extractor = MediaExtractor()
+    try {
+        extractor.open()
+        (0 until extractor.trackCount).firstNotNullOfOrNull { index ->
+            val format = extractor.getTrackFormat(index)
+            if (format.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true &&
+                format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+            ) format.getInteger(MediaFormat.KEY_SAMPLE_RATE).takeIf { it > 0 } else null
+        } ?: 0
+    } finally {
+        extractor.release()
+    }
+}.getOrDefault(0)
 
 private data class AudioInfo(val title: String?, val artist: String?, val duration: Long)
 

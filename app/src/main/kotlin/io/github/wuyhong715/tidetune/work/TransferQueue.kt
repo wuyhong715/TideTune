@@ -84,7 +84,8 @@ class TransferQueue(private val app: TideApplication) {
         return runCatching {
             val data = JSONObject(raw)
             val track = Track.decode(data.getString("track"))
-            val export = Export(AudioFormat.valueOf(data.getString("format")), data.getInt("rate"))
+            val format = AudioFormat.valueOf(data.getString("format"))
+            val export = Export(format, data.getInt("rate"), data.optInt("sampleRateHz", format.sampleRatesHz.first()))
             QueueItem(id, Transfer(track, export), data.getLong("created"))
         }.getOrNull()
     }
@@ -109,6 +110,7 @@ class TransferQueue(private val app: TideApplication) {
                 .put("track", transfer.track.encode())
                 .put("format", transfer.export.format.name)
                 .put("rate", transfer.export.kbps)
+                .put("sampleRateHz", transfer.export.sampleRateHz)
             check(requests.edit().putString(request.id.toString(), data.toString()).commit())
             manager.enqueueUniqueWork(key, ExistingWorkPolicy.KEEP, request).await()
             true

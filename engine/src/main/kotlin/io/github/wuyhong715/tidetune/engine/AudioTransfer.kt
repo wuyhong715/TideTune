@@ -8,10 +8,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.ByteString.Companion.toByteString
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.DigestInputStream
+import java.security.MessageDigest
 
 const val MAX_INPUT_BYTES = 1_024L * 1_024L * 1_024L
 class InvalidAudio(message: String) : IOException(message)
@@ -55,15 +58,23 @@ class Downloader(private val http: OkHttpClient) {
                 call.execute().use { response ->
                     if (response.code != 200) throw ServerFailure(response.code)
                     val type = response.body.contentType()
-                    if (type != null && type.type != "audio" && type.subtype !in
+                    val githubRaw = track.source == Source.GAME && response.request.url.host == "api.github.com" &&
+                        type?.type == "application" && type.subtype == "vnd.github.raw+json"
+                    if (type != null && !githubRaw && type.type != "audio" && type.subtype !in
                         setOf("ogg", "octet-stream", "x-flac", "flac")
                     ) throw InvalidAudio("来源未返回音频文件")
                     val size = response.body.contentLength()
                     if (size > 0 && track.bytes > 0 && size != track.bytes) {
                         throw InvalidAudio("源文件已更新，请重新搜索")
                     }
+                    val digest = if (track.source == Source.GAME) MessageDigest.getInstance("SHA-256") else null
+                    val stream = response.body.byteStream()
+                    val input = if (digest != null) DigestInputStream(stream, digest) else stream
                     destination.outputStream().use { output ->
-                        copyAudio(response.body.byteStream(), output, maxOf(size, track.bytes), onProgress = onProgress)
+                        copyAudio(input, output, maxOf(size, track.bytes), onProgress = onProgress)
+                    }
+                    if (digest != null && digest.digest().toByteString().hex() != track.id.substringAfter(':')) {
+                        throw InvalidAudio("文件与来源清单不符，已停止保存")
                     }
                 }
                 currentCoroutineContext().ensureActive()

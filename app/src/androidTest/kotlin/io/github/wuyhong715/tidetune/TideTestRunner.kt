@@ -21,6 +21,26 @@ class FixtureApplication : TideApplication() {
         musicHttpClient().newBuilder().addInterceptor { chain ->
             val url = chain.request().url
             val body = when {
+                url.host == "archive.org" && url.encodedPath == "/advancedsearch.php" &&
+                    url.queryParameter("q")?.contains("title:\"piano\"") == true -> {
+                    """{"response":{"numFound":1,"docs":[{"identifier":"fixture",
+                        "licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"}]}}"""
+                        .toResponseBody("application/json".toMediaType())
+                }
+                url.host == "archive.org" && url.encodedPath == "/metadata/fixture" -> {
+                    """{"metadata":{"identifier":"fixture","mediatype":"audio","creator":"TideTune",
+                        "licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"},
+                        "files":[{"name":"silent test.wav","title":"档案静音","size":${testTrack(6).bytes},
+                        "length":"00:06","source":"original"}]}"""
+                        .toResponseBody("application/json".toMediaType())
+                }
+                url.toString() == "https://archive.org/download/fixture/silent%20test.wav" -> {
+                    return@addInterceptor Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                        .code(302).message("Found").body("".toResponseBody())
+                        .header("Location", "https://dn721200.ca.archive.org/0/items/fixture/silent%20test.wav").build()
+                }
+                url.toString() == "https://dn721200.ca.archive.org/0/items/fixture/silent%20test.wav" ->
+                    silence(6).toResponseBody("audio/wav".toMediaType())
                 url.host == "commons.wikimedia.org" && url.encodedPath == "/w/api.php" &&
                     url.queryParameter("gsrsearch")?.startsWith("静音样本 ") == true -> {
                     val wav = testTrack(6)

@@ -1,5 +1,6 @@
 package io.github.wuyhong715.tidetune
 
+import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -24,12 +25,14 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.UUID
 
 internal val testApp get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TideApplication
 
@@ -52,6 +55,48 @@ internal fun testTrack(seconds: Int) = Track(
 
 @RunWith(AndroidJUnit4::class)
 class DeviceAudioTest {
+    @Test fun everyOfferedSampleRateIsActuallyEncoded() {
+        runBlocking(Dispatchers.IO) {
+            val input = testTrack(1)
+            val work = File(testApp.cacheDir, "sample-rates").apply { mkdirs() }
+            try {
+                val source = File(work, "stereo.wav").apply { writeBytes(silence(1)) }
+                for (format in AudioFormat.entries.filterNot { it == AudioFormat.ORIGINAL }) {
+                    for (hz in format.sampleRatesHz) {
+                        val export = Export(format, sampleRateHz = hz)
+                        val output = File(work, "converted.${format.extension}")
+                        withTimeout(25_000) {
+                            AudioEncoder.convert(Transfer(input, export), source, output) {}
+                        }
+                        val stream = FFprobeKit.getMediaInformation(output.absolutePath)
+                            .mediaInformation?.streams?.singleOrNull()
+                        val expected = if (hz == 0) 44_100 else hz
+                        assertEquals(export.description, expected, stream?.sampleRate?.toIntOrNull())
+                        output.delete()
+                    }
+                }
+            } finally {
+                work.deleteRecursively()
+            }
+        }
+    }
+
+    @Test fun readsExistingQueueRecordsWithoutSampleRates() {
+        val id = UUID.randomUUID()
+        val prefs = testApp.getSharedPreferences("transfer_requests", Context.MODE_PRIVATE)
+        try {
+            for (format in AudioFormat.entries) {
+                val json = JSONObject().put("created", 1L).put("track", testTrack(1).encode())
+                    .put("format", format.name).put("rate", format.defaultRate)
+                prefs.edit().putString(id.toString(), json.toString()).apply()
+                val restored = testApp.queue.read(id)!!.transfer.export
+                assertEquals(Export(format), restored)
+            }
+        } finally {
+            prefs.edit().remove(id.toString()).apply()
+        }
+    }
+
     @Test fun downloadedWavConvertsToEachOutputAndHasAudioSamples() {
         runBlocking(Dispatchers.IO) {
             val input = testTrack(2)
@@ -124,7 +169,8 @@ class DeviceAudioTest {
                 ) { _, _ -> }
                 created.add(original)
                 val local = app.library.list().first { it.uri == original.toString() }
-                val task = Transfer(local, Export(AudioFormat.MP3, 128))
+                assertEquals(44_100, local.sampleRateHz)
+                val task = Transfer(local, Export(AudioFormat.MP3, 128, 32_000))
                 assertTrue(app.queue.enqueue(task))
                 val items = withTimeout(90_000) {
                     app.queue.items.first { jobs -> jobs.any { it.transfer.key == task.key && it.stage.finished } }
@@ -133,7 +179,8 @@ class DeviceAudioTest {
                 assertEquals(item.error.orEmpty(), Stage.DONE, item.stage)
                 created.add(Uri.parse(requireNotNull(item.output)))
                 val files = app.library.list()
-                assertTrue(files.any { it.uri == item.output && it.ext == "mp3" && it.bytes > 0 })
+                assertEquals(task, app.queue.read(item.id)?.transfer)
+                assertTrue(files.any { it.uri == item.output && it.ext == "mp3" && it.bytes > 0 && it.sampleRateHz == 32_000 })
                 val originalBytes = app.contentResolver.openInputStream(original)!!.use { it.readBytes() }
                 assertArrayEquals(fixture.readBytes(), originalBytes)
                 app.queue.clearFinished(listOf(item), null)

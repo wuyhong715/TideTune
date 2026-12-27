@@ -2,18 +2,19 @@ package io.github.wuyhong715.tidetune.engine
 
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
+import java.io.File
 
 /** Opt-in check of real upstream contracts. It requests only metadata and HTTP headers. */
 object CatalogProbe {
     @JvmStatic
     fun main(args: Array<String>) {
         val client = musicHttpClient()
-        val catalog = Catalog(client)
+        val catalog = Catalog(client) { name -> File("../app/src/main/assets/catalogs", name).inputStream() }
         val query = args.joinToString(" ").ifBlank { "钢琴" }
         try {
             runBlocking {
                 val errors = mutableListOf<String>()
-                for (source in listOf(Source.COMMONS, Source.OPENVERSE)) {
+                for (source in Source.entries.filterNot { it == Source.DEVICE }) {
                     try {
                         val page = catalog.search(source, query)
                         val first = page.tracks.firstOrNull() ?: error("No eligible results")

@@ -18,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.wuyhong715.tidetune.engine.AudioFormat
 import io.github.wuyhong715.tidetune.engine.Export
+import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Transfer
 import io.github.wuyhong715.tidetune.work.Stage
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,60 @@ class TideFlowTest {
 
     @Before fun waitForInteractiveActivity() {
         compose.waitUntil(15_000) { compose.runOnUiThread { compose.activity.hasWindowFocus() } }
+    }
+
+    @Test fun selectAndSwitchNewSourcesWithoutRetypingTheQuery() {
+        val app = testApp
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[TideModel::class.java] }
+        fun openSources() {
+            compose.onNodeWithText("音源").performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("选择搜索音源").isDisplayed() }
+            compose.waitForIdle()
+        }
+        fun waitFor(source: Source) {
+            compose.waitUntil(15_000) {
+                val search = model.state.value.search
+                search.source == source && !search.loading && search.submitted == "钢琴"
+            }
+            val search = model.state.value.search
+            assertEquals(null, search.error)
+            assertTrue(search.results.isNotEmpty())
+            assertTrue(search.results.all { it.source == source })
+        }
+        try {
+            openSources()
+            screenshot("04-sources")
+            compose.onNodeWithText("国会图书馆").performScrollTo().performClick()
+            compose.onNodeWithText("在国会图书馆中搜索").assertIsDisplayed()
+            compose.onNodeWithText("钢琴").performClick()
+            waitFor(Source.JUKEBOX)
+            assertEquals(20, model.state.value.search.results.size)
+            compose.onNodeWithText("国会图书馆").assertIsSelected()
+            openSources()
+            compose.onNodeWithText("CC0 游戏配乐 · GitHub 镜像 · 离线检索").performScrollTo().performClick()
+            waitFor(Source.GAME)
+            compose.onNodeWithText("OpenGameArt").assertIsSelected()
+            screenshot("05-game")
+            openSources()
+            compose.onNodeWithText("Internet Archive · CC0 专辑与录音原文件").performScrollTo().performClick()
+            waitFor(Source.ARCHIVE)
+            val archive = model.state.value.search.results.single()
+            compose.onNodeWithText("档案静音").assertIsDisplayed().performClick()
+            compose.waitUntil(20_000) { model.playing.value.active && model.position.value > 0 }
+            compose.runOnUiThread { model.dispatch(Action.Stop) }
+            val target = File(app.cacheDir, "fixture-archive.wav")
+            try {
+                runBlocking(Dispatchers.IO) { app.downloader.fetch(archive, target) { _, _ -> } }
+                assertTrue(silence(6).contentEquals(target.readBytes()))
+            } finally {
+                target.delete()
+            }
+        } finally {
+            compose.runOnUiThread {
+                model.dispatch(Action.Stop)
+                model.dispatch(Action.ClearHistory)
+            }
+        }
     }
 
     @Test fun homeSearchAndFormatSelection() {
@@ -62,8 +117,10 @@ class TideFlowTest {
             throw failure
         }
         compose.onNodeWithText("保存音乐").assertIsDisplayed()
+        compose.onNodeWithText("采样率").assertDoesNotExist()
         compose.onNodeWithText("MP3").performClick().assertIsSelected()
-        compose.onNodeWithText("320").performClick().assertIsSelected()
+        compose.onNodeWithText("320").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("44.1").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("下载并转为 MP3").performScrollTo().assertIsDisplayed().assertIsEnabled()
         screenshot("02-download")
     }
@@ -73,9 +130,21 @@ class TideFlowTest {
         compose.onNodeWithText("选择音频文件").assertIsDisplayed()
         compose.onNodeWithText("开始转码").assertIsNotEnabled()
         compose.onNodeWithText("192").assertIsSelected()
+        compose.onNodeWithText("自动").assertIsSelected()
         screenshot("03-convert")
         compose.onNodeWithText("FLAC").performClick().assertIsSelected()
         compose.onNodeWithText("比特率").assertDoesNotExist()
+        compose.onNodeWithText("192").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("开始转码").performScrollTo()
+        screenshot("06-sample-rates")
+        compose.onNodeWithText("M4A").performScrollTo().performClick()
+        compose.onNodeWithText("自动").assertIsSelected()
+        compose.onNodeWithContentDescription("96 kHz").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("MP3").performScrollTo().performClick()
+        compose.onNodeWithText("自动").assertIsSelected()
+        compose.onNodeWithText("Opus").performScrollTo().performClick()
+        compose.onNodeWithText("固定 48 kHz").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("自动").assertDoesNotExist()
         compose.onNodeWithText("任务").performClick()
         compose.onNodeWithText("暂无任务").assertExists()
     }
@@ -99,6 +168,7 @@ class TideFlowTest {
             compose.waitUntil(10_000) { compose.onNodeWithText("保存音乐").isDisplayed() }
             compose.onNodeWithText("MP3").performClick()
             compose.onNodeWithText("192").assertIsSelected()
+            compose.onNodeWithText("48").performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithText("下载并转为 MP3").performScrollTo().performClick()
             compose.waitUntil(90_000) {
                 model.state.value.jobs.any { it.transfer.track.id == result.id && it.stage.finished }
@@ -109,20 +179,25 @@ class TideFlowTest {
             val file = model.state.value.files.single { it.uri == item.output }
             assertEquals(title, file.title)
             assertEquals("mp3", file.ext)
+            assertEquals(48_000, item.transfer.export.sampleRateHz)
+            assertEquals(48_000, file.sampleRateHz)
             assertTrue(file.bytes > 0)
             val audio = MediaExtractor()
             try {
                 audio.setDataSource(app, Uri.parse(file.uri), null)
                 assertEquals("audio/mpeg", audio.getTrackFormat(0).getString(MediaFormat.KEY_MIME))
+                assertEquals(48_000, audio.getTrackFormat(0).getInteger(MediaFormat.KEY_SAMPLE_RATE))
             } finally {
                 audio.release()
             }
             compose.onNodeWithText("任务").performClick()
             compose.onNodeWithText("已完成").assertIsDisplayed()
+            compose.onNodeWithText("下载并转码 · MP3 · 192 kbps · 48 kHz").assertIsDisplayed()
             compose.onNodeWithText("清除已结束").performClick()
             compose.waitUntil(10_000) { model.state.value.jobs.none { it.id == item.id } }
             compose.onNodeWithText("曲库").performClick()
             compose.onNodeWithText(title).assertIsDisplayed()
+            compose.onNodeWithText("MP3  ·  48 kHz", substring = true).assertIsDisplayed()
             compose.onNodeWithContentDescription("更多操作，$title").performClick()
             compose.waitUntil(10_000) { compose.onNodeWithText("从设备删除").isDisplayed() }
             compose.onNodeWithText("从设备删除").performClick()

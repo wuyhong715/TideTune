@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +41,6 @@ import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Track
 import io.github.wuyhong715.tidetune.media.Playing
 
-private val suggestions = listOf("钢琴", "爵士", "小提琴", "古典", "吉他", "自然", "氛围")
-
 @Composable
 internal fun DiscoverScreen(
     featured: List<Track>,
@@ -54,9 +53,19 @@ internal fun DiscoverScreen(
 ) {
     val focus = LocalFocusManager.current
     var editing by remember { mutableStateOf(false) }
+    var showSources by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
     val submitted = search.submitted.isNotBlank()
     val showHistory = !submitted && (editing || search.text.isNotBlank())
+    val selectSource: (Source) -> Unit = { source ->
+        showSources = false
+        if (source != search.source) {
+            focus.clearFocus()
+            if (submitted) dispatch(Action.Search(search.submitted, source))
+            else dispatch(Action.SelectSource(source))
+        }
+    }
+    if (showSources) SourceSheet(search.source, selectSource) { showSources = false }
     BackHandler(editing && search.text.isBlank()) { focus.clearFocus() }
     val startSearch: (String) -> Unit = { value ->
         if (value.isNotBlank()) {
@@ -73,6 +82,14 @@ internal fun DiscoverScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Brand(Modifier.weight(1f))
+            TextButton(
+                { focus.clearFocus(); showSources = true },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
+                Text("音源", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(3.dp))
+                Glyph(R.drawable.ic_chevron_down, size = 16.dp)
+            }
             GlyphButton(R.drawable.ic_info, "关于音汐", onAbout, tint = colors.onSurfaceVariant)
         }
         QueryBar(
@@ -80,6 +97,8 @@ internal fun DiscoverScreen(
             onSearch = { startSearch(search.text) },
             onClear = { focus.clearFocus(); dispatch(Action.ClearSearch) },
             onFocusChange = { editing = it },
+            placeholder = if (search.source == Source.COMMONS) "搜索曲名、作曲家或乐器"
+                else "在${search.source.label}中搜索",
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         )
         LazyColumn(
@@ -88,22 +107,9 @@ internal fun DiscoverScreen(
         ) {
             if (submitted) {
                 item(key = "source") {
-                    Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        for (src in listOf(Source.COMMONS, Source.OPENVERSE)) {
-                            Choice(
-                                if (src == Source.COMMONS) "维基共享资源" else "Openverse",
-                                search.source == src,
-                                {
-                                    if (src != search.source) dispatch(Action.Search(search.submitted, src))
-                                },
-                                Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    val note = if (search.source == Source.COMMONS) "公有领域及 CC0 录音 · 原文件"
-                    else "Freesound · CC0 音频，仅提供 MP3 预览版"
+                    SourceTabs(search.source, selectSource)
                     Text(
-                        note, Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                        search.source.note, Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                         fontSize = 13.sp, color = colors.onSurfaceVariant,
                     )
                     if (search.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
@@ -138,8 +144,9 @@ internal fun DiscoverScreen(
                     TrackRow(
                         track, playing.active && playing.track?.id == track.id,
                         { dispatch(Action.Play(search.results, index)) }, { onDetails(track) },
-                        details = listOf(
-                            track.byline().take(24), track.ext.uppercase(), timeText(track.durationMs), track.licenseLabel(),
+                        details = listOfNotNull(
+                            track.byline().take(24), track.ext.uppercase(),
+                            track.durationMs.takeIf { it > 0 }?.let(::timeText), track.licenseLabel(),
                         ).joinToString(" · "),
                     )
                 }
@@ -178,7 +185,7 @@ internal fun DiscoverScreen(
                 item(if (showHistory) "history-suggestions" else "suggestions") {
                     if (showHistory) BlockHeading("试试这些", Modifier.padding(horizontal = 20.dp))
                     else Spacer(Modifier.height(16.dp))
-                    SearchChips(suggestions, startSearch)
+                    SearchChips(search.source.suggestions(), startSearch)
                     Spacer(Modifier.height(10.dp))
                 }
                 if (!showHistory) {

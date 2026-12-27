@@ -19,6 +19,7 @@ dependencies {
 
 tasks.test {
     inputs.file("../app/src/main/assets/collection.json")
+    inputs.dir("../app/src/main/assets/catalogs")
 }
 
 // Kept outside the repeatable test suite because the providers may throttle or go offline.

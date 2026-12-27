@@ -30,6 +30,7 @@ import io.github.wuyhong715.tidetune.R
 import io.github.wuyhong715.tidetune.engine.Rights
 import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Track
+import io.github.wuyhong715.tidetune.engine.sampleRateLabel
 import java.util.Locale
 
 private val Light = lightColorScheme(
@@ -240,15 +241,20 @@ internal fun EmptyView(
 }
 
 internal fun Track.byline() = artist.ifBlank { if (local) "本地音频" else "未知艺术家" }
+internal fun Track.fileDetails() = listOfNotNull(
+    ext.uppercase(),
+    sampleRateHz.takeIf { it > 0 }?.let { "${sampleRateLabel(it)} kHz" },
+    durationMs.takeIf { it > 0 }?.let(::timeText),
+    byteText(bytes).takeIf { it.isNotEmpty() },
+).joinToString("  ·  ")
 internal fun Track.licenseLabel() = when (rights) {
-    Rights.PD -> "公有领域"
+    Rights.PD -> if (source == Source.JUKEBOX) "公有领域（美国）" else "公有领域"
     Rights.CC0 -> "CC0"
     Rights.LOCAL -> "本地音频"
 }
 internal fun Track.sourceLabel() = when (source) {
-    Source.COMMONS -> "维基共享资源"
     Source.OPENVERSE -> "Openverse · Freesound 预览版"
-    Source.DEVICE -> "本地文件"
+    else -> source.label
 }
 
 internal fun timeText(ms: Long): String {

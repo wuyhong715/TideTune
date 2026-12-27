@@ -2,17 +2,31 @@ package io.github.wuyhong715.tidetune.engine
 
 import java.io.File
 
+// Zero asks FFmpeg to keep the input rate when the encoder supports it.
+private val musicRates = listOf(0, 32_000, 44_100, 48_000)
+private val pcmRates = listOf(
+    0, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000, 176_400, 192_000,
+)
+
+fun sampleRateLabel(hz: Int): String {
+    require(hz >= 0)
+    if (hz == 0) return "自动"
+    val fraction = (hz % 1000).toString().padStart(3, '0').trimEnd('0')
+    return (hz / 1000).toString() + if (fraction.isEmpty()) "" else ".$fraction"
+}
+
 enum class AudioFormat(
     val label: String,
     val extension: String,
     val bitrates: List<Int> = emptyList(),
+    val sampleRatesHz: List<Int> = listOf(0),
 ) {
     ORIGINAL("原格式", ""),
-    MP3("MP3", "mp3", listOf(128, 192, 256, 320)),
-    M4A("M4A", "m4a", listOf(96, 128, 192, 256)),
-    FLAC("FLAC", "flac"),
-    WAV("WAV", "wav"),
-    OPUS("Opus", "opus", listOf(64, 96, 128, 160)),
+    MP3("MP3", "mp3", listOf(128, 192, 256, 320), musicRates),
+    M4A("M4A", "m4a", listOf(96, 128, 192, 256), musicRates + listOf(64_000, 88_200, 96_000)),
+    FLAC("FLAC", "flac", sampleRatesHz = pcmRates),
+    WAV("WAV", "wav", sampleRatesHz = pcmRates),
+    OPUS("Opus", "opus", listOf(64, 96, 128, 160), listOf(48_000)),
     ;
 
     val defaultRate: Int get() = when (this) {
@@ -22,9 +36,14 @@ enum class AudioFormat(
     }
 }
 
-data class Export(val format: AudioFormat, val kbps: Int = format.defaultRate) {
+data class Export(
+    val format: AudioFormat,
+    val kbps: Int = format.defaultRate,
+    val sampleRateHz: Int = format.sampleRatesHz.first(),
+) {
     init {
         require(if (format.bitrates.isEmpty()) kbps == 0 else kbps in format.bitrates)
+        require(sampleRateHz in format.sampleRatesHz)
     }
 
     fun extension(track: Track): String = when {
@@ -52,7 +71,11 @@ data class Export(val format: AudioFormat, val kbps: Int = format.defaultRate) {
         return "$safe.${extension(track)}"
     }
 
-    val description: String get() = if (kbps > 0) "${format.label} · $kbps kbps" else format.label
+    val description: String get() = listOfNotNull(
+        format.label,
+        kbps.takeIf { it > 0 }?.let { "$it kbps" },
+        sampleRateHz.takeIf { it > 0 }?.let { "${sampleRateLabel(it)} kHz" },
+    ).joinToString(" · ")
 
     /** Arguments go straight to FFmpegKit. There is no shell or splitting on user input. */
     fun arguments(track: Track, input: File, output: File): Array<String> {
@@ -76,6 +99,7 @@ data class Export(val format: AudioFormat, val kbps: Int = format.defaultRate) {
                 AudioFormat.ORIGINAL -> error("原格式无需转码")
             }
             if (kbps > 0) addAll(listOf("-b:a", "${kbps}k"))
+            if (sampleRateHz > 0) addAll(listOf("-ar", sampleRateHz.toString()))
             add(output.absolutePath)
         }.toTypedArray()
     }
@@ -86,5 +110,7 @@ data class Transfer(val track: Track, val export: Export) {
         require(!track.local || export.format != AudioFormat.ORIGINAL)
     }
 
-    val key get() = "${track.id}|${export.format.name}|${export.kbps}"
+    // Preserve pre-0.2 WorkManager identities for default settings.
+    val key get() = "${track.id}|${export.format.name}|${export.kbps}" +
+        if (export.sampleRateHz == export.format.sampleRatesHz.first()) "" else "|${export.sampleRateHz}"
 }

@@ -110,8 +110,7 @@ internal fun LibraryScreen(
                     TrackRow(
                         item, playing.active && playing.track?.id == item.id,
                         { dispatch(Action.Play(filtered, i)) }, { onDetails(item) },
-                        details = listOf(item.ext.uppercase(), timeText(item.durationMs), byteText(item.bytes))
-                            .filter(String::isNotEmpty).joinToString("  ·  "),
+                        details = item.fileDetails(),
                     )
                 }
             }

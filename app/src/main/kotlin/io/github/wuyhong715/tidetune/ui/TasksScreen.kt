@@ -16,6 +16,7 @@ import io.github.wuyhong715.tidetune.R
 import io.github.wuyhong715.tidetune.Section
 import io.github.wuyhong715.tidetune.engine.AudioFormat
 import io.github.wuyhong715.tidetune.engine.Track
+import io.github.wuyhong715.tidetune.engine.sampleRateLabel
 import io.github.wuyhong715.tidetune.work.QueueItem
 import io.github.wuyhong715.tidetune.work.Stage
 
@@ -78,6 +79,8 @@ private fun TaskRow(
     val detail = listOfNotNull(
         "$kind · $ext",
         task.export.kbps.takeIf { it > 0 }?.let { "$it kbps" },
+        (files.getOrNull(outputIndex)?.sampleRateHz?.takeIf { it > 0 } ?: task.export.sampleRateHz)
+            .takeIf { it > 0 }?.let { "${sampleRateLabel(it)} kHz" },
     ).joinToString(" · ")
     Column(modifier.fillMaxWidth().padding(start = 20.dp, end = 9.dp, top = 12.dp, bottom = 13.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

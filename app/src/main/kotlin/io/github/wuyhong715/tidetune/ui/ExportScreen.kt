@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,6 +28,7 @@ import io.github.wuyhong715.tidetune.engine.Export
 import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Track
 import io.github.wuyhong715.tidetune.engine.Transfer
+import io.github.wuyhong715.tidetune.engine.sampleRateLabel
 import io.github.wuyhong715.tidetune.work.QueueItem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,10 +161,7 @@ internal fun TrackSummary(track: Track, modifier: Modifier = Modifier) {
                 track.title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
-            val details = listOf(
-                track.ext.uppercase(), timeText(track.durationMs).takeIf { track.durationMs > 0 }.orEmpty(), byteText(track.bytes),
-            )
-            Text(details.filter(String::isNotBlank).joinToString("   ·   "), fontSize = 13.sp, color = colors.onSurfaceVariant)
+            Text(track.fileDetails(), fontSize = 13.sp, color = colors.onSurfaceVariant)
         }
     }
 }
@@ -180,7 +180,9 @@ private fun ExportForm(
         mutableStateOf(if (download) AudioFormat.ORIGINAL else AudioFormat.MP3)
     }
     var rate by rememberSaveable(format) { mutableIntStateOf(format.defaultRate) }
-    val export = Export(format, rate)
+    var preferredHz by rememberSaveable { mutableIntStateOf(0) }
+    val sampleRateHz = preferredHz.takeIf { it in format.sampleRatesHz } ?: format.sampleRatesHz.first()
+    val export = Export(format, rate, sampleRateHz)
     val queued = jobs.any {
         !it.stage.finished && it.transfer.track.id == input?.id && it.transfer.export == export
     }
@@ -224,7 +226,39 @@ private fun ExportForm(
                 }
             }
         }
-        Spacer(Modifier.height(23.dp))
+        if (format != AudioFormat.ORIGINAL) {
+            Spacer(Modifier.height(12.dp))
+            BlockHeading("采样率") {
+                Text(if (format == AudioFormat.OPUS) "固定 48 kHz" else "kHz",
+                    color = colors.onSurfaceVariant, fontSize = 13.sp)
+            }
+            if (format.sampleRatesHz.size > 1) {
+                Spacer(Modifier.height(4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    format.sampleRatesHz.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            for (hz in row) {
+                                val label = sampleRateLabel(hz)
+                                Choice(
+                                    label, hz == sampleRateHz, { preferredHz = hz },
+                                    Modifier.weight(1f).semantics {
+                                        contentDescription = if (hz > 0) "$label kHz" else "自动采样率"
+                                    },
+                                )
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(9.dp))
+                Text(
+                    if (sampleRateHz == 0) "自动会在格式支持时保留原采样率。"
+                    else "提高采样率无法恢复已丢失的细节。",
+                    fontSize = 13.sp, lineHeight = 20.sp, color = colors.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(20.dp))
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
                 .background(colors.surfaceVariant).padding(horizontal = 15.dp, vertical = 14.dp),
