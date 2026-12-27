@@ -59,7 +59,7 @@ data class Track(
     }.toString()
 
     fun matches(query: String): Boolean {
-        val text = "$title $artist $keywords".lowercase(Locale.ROOT)
+        val text = "$title $artist $keywords $ext".lowercase(Locale.ROOT)
         return query.lowercase(Locale.ROOT).trim().split(Regex("\\s+")).all { it in text }
     }
 

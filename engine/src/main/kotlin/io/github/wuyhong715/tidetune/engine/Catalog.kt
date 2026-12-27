@@ -1,6 +1,7 @@
 package io.github.wuyhong715.tidetune.engine
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -68,7 +69,7 @@ class Catalog(http: OkHttpClient) {
             "action" to "query",
             "generator" to "search",
             "gsrnamespace" to "6",
-            "gsrlimit" to "30",
+            "gsrlimit" to "20",
             "gsroffset" to offset.toString(),
             "gsrprop" to "",
             "prop" to "imageinfo",
@@ -78,15 +79,25 @@ class Catalog(http: OkHttpClient) {
             "format" to "json",
             "formatversion" to "2",
         )
-        // CirrusSearch may be too busy for structured-data joins. In that case use
-        // a simple file search. The license and media checks below always apply.
-        suspend fun fetch(search: String) =
-            JSONObject(api.commons(params + ("gsrsearch" to search)).use { it.string() })
+        // CirrusSearch can shed expensive queries under load. Back off before each
+        // simpler query, and enforce the exact same license checks on every response.
         val simple = "$term filetype:audio"
-        val result = fetch("$simple haswbstatement:P6216=Q19652|P275=Q6938433")
-        val failure = result.optJSONObject("error")?.optString("code")
-        val data = if (failure == "cirrussearch-too-busy-error" || result.has("warnings")) fetch(simple) else result
-        return parseCommons(data)
+        val publicDomain = "$simple haswbstatement:P6216=Q19652"
+        val titleTerm = term.replace('"', ' ').trim()
+        val byTitle = "intitle:\"$titleTerm\" filetype:audio haswbstatement:P6216=Q19652"
+        val queries = listOf("$publicDomain|P275=Q6938433", byTitle, simple)
+        for ((i, search) in queries.withIndex()) {
+            if (i > 0) delay(650L * i)
+            val result = JSONObject(api.commons(params + ("gsrsearch" to search)).use { it.string() })
+            val failure = result.optJSONObject("error")?.optString("code")
+            if (i < queries.lastIndex && (failure == "cirrussearch-too-busy-error" || result.has("warnings"))) {
+                continue
+            }
+            val page = parseCommons(result)
+            if (i == 1 && page.tracks.isEmpty()) continue
+            return page
+        }
+        throw CatalogException("维基共享资源繁忙，请稍后重试")
     }
 
     private suspend fun openverse(term: String, page: Int): SearchPage {

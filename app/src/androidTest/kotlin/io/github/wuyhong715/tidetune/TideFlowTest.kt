@@ -30,6 +30,7 @@ class TideFlowTest {
         compose.onNodeWithContentDescription("提交搜索").assertIsEnabled()
         compose.onNodeWithContentDescription("清空搜索").performClick()
         compose.onNodeWithContentDescription("下载，月光奏鸣曲").performClick()
+        compose.waitUntil(10_000) { compose.onNodeWithText("保存音乐").isDisplayed() }
         compose.onNodeWithText("保存音乐").assertIsDisplayed()
         compose.onNodeWithText("MP3").performClick().assertIsSelected()
         compose.onNodeWithText("320").performClick().assertIsSelected()
@@ -66,6 +67,9 @@ class TideFlowTest {
         try {
             compose.onNodeWithText("曲库").performClick()
             compose.waitUntil(15_000) { model.state.value.files.any { it.uri == local.uri } }
+            compose.onNodeWithContentDescription("搜索本地曲库").performTextInput("flac")
+            compose.onNodeWithText("曲库中没有匹配的音频").assertExists()
+            compose.onNodeWithContentDescription("清空搜索").performClick()
             compose.onNodeWithText(local.title).performClick()
             compose.waitUntil(25_000) {
                 model.playing.value.track?.id == local.id && model.playing.value.active && model.position.value > 0
@@ -73,9 +77,17 @@ class TideFlowTest {
             compose.onNodeWithContentDescription("暂停").performClick()
             compose.waitUntil(8_000) { !model.playing.value.active }
             compose.onNodeWithContentDescription("更多操作，${local.title}").performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("转码为其他格式").isDisplayed() }
             compose.onNodeWithText("转码为其他格式").performClick()
             compose.onNodeWithText("开始转码").assertIsEnabled()
             assertTrue(model.state.value.input?.uri == local.uri)
+            compose.runOnUiThread { model.dispatch(Action.Stop) }
+            compose.waitUntil(5_000) { model.playing.value.track == null }
+            compose.onNodeWithText("移除").performClick()
+            compose.onNodeWithText("从本地曲库选择").performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText(local.title).isDisplayed() }
+            compose.onNodeWithText(local.title).performClick()
+            compose.waitUntil(5_000) { model.state.value.input?.uri == local.uri }
         } finally {
             compose.runOnUiThread { model.dispatch(Action.Stop) }
             runBlocking(Dispatchers.IO) { app.library.delete(local) }

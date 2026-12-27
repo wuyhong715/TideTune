@@ -5,6 +5,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.arthenica.ffmpegkit.FFprobeKit
 import io.github.wuyhong715.tidetune.engine.AudioFormat
 import io.github.wuyhong715.tidetune.engine.Downloader
 import io.github.wuyhong715.tidetune.engine.Export
@@ -75,12 +76,28 @@ class DeviceAudioTest {
                     withTimeout(25_000) {
                         AudioEncoder.convert(Transfer(input, Export(format)), source, output) {}
                     }
+                    val probe = FFprobeKit.getMediaInformation(output.absolutePath)
+                    val actualCodec = probe.mediaInformation?.streams?.singleOrNull()?.codec
+                    val expectedCodec = when (format) {
+                        AudioFormat.MP3 -> "mp3"
+                        AudioFormat.M4A -> "aac"
+                        AudioFormat.FLAC -> "flac"
+                        AudioFormat.OPUS -> "opus"
+                        AudioFormat.WAV -> "pcm_s16le"
+                        AudioFormat.ORIGINAL -> error("No codec for pass-through")
+                    }
+                    assertEquals("Encoded file: $format", expectedCodec, actualCodec)
                     val extractor = MediaExtractor()
                     try {
                         extractor.setDataSource(output.absolutePath)
                         assertEquals(format.name, 1, extractor.trackCount)
                         val audio = extractor.getTrackFormat(0)
-                        assertEquals(format.name, expectedMime, audio.getString(MediaFormat.KEY_MIME))
+                        // Android's FLAC extractor can expose already-decoded PCM samples.
+                        // The container's actual codec was verified independently with FFprobe.
+                        val mime = audio.getString(MediaFormat.KEY_MIME)
+                        assertTrue("$format: $mime", mime == expectedMime ||
+                            (format == AudioFormat.FLAC && mime == "audio/raw"))
+
                         extractor.selectTrack(0)
                         assertTrue(format.name, extractor.readSampleData(ByteBuffer.allocate(1_048_576), 0) > 0)
                         if (audio.containsKey(MediaFormat.KEY_DURATION)) {

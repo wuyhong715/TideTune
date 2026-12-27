@@ -69,10 +69,8 @@ class Playback(
             if (unavailable) message("无法连接播放服务") else pending = tracks to index
             return
         }
-        // Keep binder transactions and the active queue small even after many search pages.
-        val from = (index - 20).coerceAtLeast(0)
-        val list = tracks.drop(from).take(80)
-        player.setMediaItems(list.map(::mediaItem), index - from, 0L)
+        // Media3 transports the queue in batches using BundleListRetriever.
+        player.setMediaItems(tracks.map(::mediaItem), index, 0L)
         player.prepare()
         player.play()
     }
@@ -88,6 +86,7 @@ class Playback(
 
     fun previous() {
         controller?.let { player ->
+            if (player.mediaItemCount == 0) return
             if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
             else player.seekTo(player.mediaItemCount - 1, 0L)
             player.play()
@@ -96,6 +95,7 @@ class Playback(
 
     fun next() {
         controller?.let { player ->
+            if (player.mediaItemCount == 0) return
             if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.seekTo(0, 0L)
             player.play()
         }

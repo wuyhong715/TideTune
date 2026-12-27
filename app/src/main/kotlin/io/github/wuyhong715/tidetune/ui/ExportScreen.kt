@@ -1,6 +1,9 @@
 package io.github.wuyhong715.tidetune.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,19 +23,45 @@ import io.github.wuyhong715.tidetune.R
 import io.github.wuyhong715.tidetune.Section
 import io.github.wuyhong715.tidetune.engine.AudioFormat
 import io.github.wuyhong715.tidetune.engine.Export
+import io.github.wuyhong715.tidetune.engine.Source
 import io.github.wuyhong715.tidetune.engine.Track
 import io.github.wuyhong715.tidetune.engine.Transfer
 import io.github.wuyhong715.tidetune.work.QueueItem
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConvertScreen(
     input: Track?,
+    files: List<Track>,
     reading: Boolean,
     jobs: List<QueueItem>,
     dispatch: (Action) -> Unit,
     onPick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) {
+        ModalBottomSheet(onDismissRequest = { choosing = false }, containerColor = colors.surface) {
+            Text("从本地曲库选择", Modifier.padding(horizontal = 20.dp), fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            if (files.isEmpty()) {
+                EmptyView(R.drawable.ic_disc_3, "曲库还是空的", "可以先从设备中选择音频，或在发现页下载音乐。") {
+                    Button({ choosing = false; onPick() }) { Text("选择设备文件") }
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 14.dp)) {
+                    items(files, key = { it.id }) { file ->
+                        TrackSummary(
+                            file,
+                            Modifier.clickable {
+                                choosing = false
+                                dispatch(Action.UseInput(file))
+                            }.padding(horizontal = 20.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
     Column(modifier.verticalScroll(rememberScrollState())) {
         PageHeading("音频转码")
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -59,7 +88,7 @@ internal fun ConvertScreen(
                     }
                 }
                 TextButton(
-                    { dispatch(Action.Navigate(Section.LIBRARY)) },
+                    { dispatch(Action.Refresh); choosing = true },
                     Modifier.align(Alignment.CenterHorizontally),
                 ) {
                     Glyph(R.drawable.ic_library_big, size = 16.dp)
@@ -146,6 +175,7 @@ private fun ExportForm(
     modifier: Modifier = Modifier,
 ) {
     val download = input != null && !input.local
+    val preview = input?.source == Source.OPENVERSE
     var format by rememberSaveable(download) {
         mutableStateOf(if (download) AudioFormat.ORIGINAL else AudioFormat.MP3)
     }
@@ -163,7 +193,7 @@ private fun ExportForm(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     for (option in row) {
                         Choice(
-                            if (option == AudioFormat.ORIGINAL) "原格式" else option.label,
+                            if (option == AudioFormat.ORIGINAL && preview) "预览版" else option.label,
                             option == format, { format = option }, Modifier.weight(1f),
                         )
                     }
@@ -174,7 +204,8 @@ private fun ExportForm(
         Spacer(Modifier.height(12.dp))
         Text(
             when (format) {
-                AudioFormat.ORIGINAL -> "直接保存来源提供的 ${input?.ext?.uppercase()} 文件。"
+                AudioFormat.ORIGINAL -> if (preview) "保存 Freesound 提供的 MP3 预览版。"
+                    else "直接保存来源提供的 ${input?.ext?.uppercase()} 文件。"
                 AudioFormat.MP3 -> "适合车载设备和大多数音乐播放器。"
                 AudioFormat.M4A -> "采用 AAC 编码，适合手机播放。"
                 AudioFormat.FLAC -> "无损压缩，无法恢复原录音已丢失的细节。"
@@ -225,6 +256,7 @@ private fun ExportForm(
                 when {
                     queued -> "查看任务进度"
                     !download -> "开始转码"
+                    format == AudioFormat.ORIGINAL && preview -> "下载预览版"
                     format == AudioFormat.ORIGINAL -> "下载原文件"
                     else -> "下载并转为 ${format.label}"
                 },

@@ -146,7 +146,7 @@ internal fun TideScreen(
                                 state.featured, state.search, playing, dispatch, showOptions, { about = true }, full,
                             )
                             Section.LIBRARY -> LibraryScreen(state.files, playing, dispatch, showOptions, full)
-                            Section.CONVERT -> ConvertScreen(state.input, state.readingFile, state.jobs, dispatch, pickFile, full)
+                            Section.CONVERT -> ConvertScreen(state.input, state.files, state.readingFile, state.jobs, dispatch, pickFile, full)
                             Section.TASKS -> TasksScreen(state.jobs, state.files, dispatch, full)
                         }
                     }

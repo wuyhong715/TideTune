@@ -91,7 +91,7 @@ class CatalogTest {
         val result = api.search(Source.COMMONS, "肖邦夜曲")
         assertEquals(1, result.tracks.size)
         assertEquals(2, calls.size)
-        assertEquals("Chopin nocturne filetype:audio", calls.last())
+        assertEquals("intitle:\"Chopin nocturne\" filetype:audio haswbstatement:P6216=Q19652", calls.last())
     }
 
     @Test fun openverseUsesCc0FilterAndReportsThrottling() {
@@ -124,6 +124,7 @@ class CatalogTest {
         val input = fixtureTrack().copy(keywords = "肖邦 钢琴", artist = "名字", title = "Nocturne")
         assertEquals(input, Track.decode(input.encode()))
         assertTrue(input.matches("NOCTURNE 钢琴"))
+        assertTrue(input.matches("名字 OGG"))
         assertEquals("Moonlight Sonata", searchTerm(" 月光奏鸣曲 "))
         assertEquals("Bach piano", searchTerm("巴赫  钢琴"))
     }

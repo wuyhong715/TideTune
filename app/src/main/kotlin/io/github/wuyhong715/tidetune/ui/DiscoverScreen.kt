@@ -1,5 +1,6 @@
 package io.github.wuyhong715.tidetune.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -56,6 +57,7 @@ internal fun DiscoverScreen(
     val list = rememberLazyListState()
     val submitted = search.submitted.isNotBlank()
     val showHistory = !submitted && (editing || search.text.isNotBlank())
+    BackHandler(editing && search.text.isBlank()) { focus.clearFocus() }
     val startSearch: (String) -> Unit = { value ->
         if (value.isNotBlank()) {
             focus.clearFocus()
@@ -72,7 +74,7 @@ internal fun DiscoverScreen(
             GlyphButton(R.drawable.ic_info, "关于音汐", onAbout, tint = colors.onSurfaceVariant)
         }
         QueryBar(
-            text = search.text, onEdit = { dispatch(Action.Edit(it)) },
+            text = search.text, editing = editing, onEdit = { dispatch(Action.Edit(it)) },
             onSearch = { startSearch(search.text) },
             onClear = { focus.clearFocus(); dispatch(Action.ClearSearch) },
             onFocusChange = { editing = it },
@@ -181,7 +183,7 @@ internal fun DiscoverScreen(
                     item("selection-title") {
                         BlockHeading("精选曲目", Modifier.padding(start = 20.dp, end = 12.dp)) {
                             SmallAction(
-                                "播放全部", { dispatch(Action.Play(featured, 1)) },
+                                "播放全部", { dispatch(Action.Play(featured.drop(1))) },
                                 icon = R.drawable.ic_list_music,
                             )
                         }
@@ -200,13 +202,17 @@ internal fun DiscoverScreen(
 }
 
 @Composable
-private fun QueryBar(
+internal fun QueryBar(
     text: String,
+    editing: Boolean,
     onEdit: (String) -> Unit,
     onSearch: () -> Unit,
     onClear: () -> Unit,
     onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = "搜索曲名、作曲家或乐器",
+    label: String = "搜索音乐",
+    explicitSubmit: Boolean = true,
 ) {
     Row(
         modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(17.dp))
@@ -218,21 +224,24 @@ private fun QueryBar(
         BasicTextField(
             value = text, onValueChange = onEdit, singleLine = true,
             modifier = Modifier.weight(1f).onFocusChanged { onFocusChange(it.isFocused) }
-                .semantics { contentDescription = "搜索音乐" },
+                .semantics { contentDescription = label },
             textStyle = TextStyle(color = colors.onSurface, fontSize = 16.sp),
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch() }),
             decorationBox = { field ->
                 Box(Modifier.heightIn(min = 50.dp), contentAlignment = Alignment.CenterStart) {
-                    if (text.isEmpty()) Text("搜索曲名、作曲家或乐器", fontSize = 15.sp, color = colors.onSurfaceVariant)
+                    if (text.isEmpty()) Text(placeholder, fontSize = 15.sp, color = colors.onSurfaceVariant)
                     field()
                 }
             },
         )
+        if (editing && text.isEmpty()) {
+            GlyphButton(R.drawable.ic_x, "取消搜索", onClear, size = 18.dp, tint = colors.onSurfaceVariant)
+        }
         if (text.isNotEmpty()) {
             GlyphButton(R.drawable.ic_x, "清空搜索", onClear, size = 18.dp, tint = colors.onSurfaceVariant)
-            IconButton(onSearch, enabled = text.isNotBlank()) {
+            if (explicitSubmit) IconButton(onSearch, enabled = text.isNotBlank()) {
                 Box(Modifier.size(37.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
                     Glyph(R.drawable.ic_arrow_right, description = "提交搜索", tint = colors.onPrimary, size = 20.dp)
                 }

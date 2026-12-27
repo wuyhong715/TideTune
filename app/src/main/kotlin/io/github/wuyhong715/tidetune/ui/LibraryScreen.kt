@@ -1,5 +1,6 @@
 package io.github.wuyhong715.tidetune.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,7 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -29,9 +32,27 @@ internal fun LibraryScreen(
     onDetails: (Track) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val focus = LocalFocusManager.current
+    var query by rememberSaveable { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    val filtered = remember(files, query) {
+        if (query.isBlank()) files else files.filter { it.matches(query) }
+    }
+    val clear = { focus.clearFocus(); query = "" }
+    BackHandler(editing || query.isNotEmpty(), onBack = clear)
     Column(modifier) {
         PageHeading("本地曲库") {
             GlyphButton(R.drawable.ic_refresh_cw, "刷新曲库", { dispatch(Action.Refresh) }, size = 20.dp)
+        }
+        if (files.isNotEmpty()) {
+            QueryBar(
+                text = query, editing = editing, onEdit = { query = it.take(120) },
+                onSearch = { focus.clearFocus() }, onClear = clear,
+                onFocusChange = { editing = it },
+                placeholder = "按曲名、艺术家或格式筛选",
+                label = "搜索本地曲库", explicitSubmit = false,
+                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+            )
         }
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -50,6 +71,12 @@ internal fun LibraryScreen(
                         TextButton({ dispatch(Action.Navigate(Section.CONVERT)) }) { Text("转码本地文件") }
                     }
                 }
+            } else if (filtered.isEmpty()) {
+                item {
+                    EmptyView(R.drawable.ic_search, "曲库中没有匹配的音频", "试试其他曲名、艺术家或格式。") {
+                        TextButton(clear) { Text("清空筛选") }
+                    }
+                }
             } else {
                 item {
                     Row(
@@ -60,13 +87,13 @@ internal fun LibraryScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "${files.size} 首  ·  ${byteText(files.sumOf { it.bytes })}",
+                                "${filtered.size} 首  ·  ${byteText(filtered.sumOf { it.bytes })}",
                                 color = colors.onPrimaryContainer, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
                             )
                             Text("Music/TideTune", color = colors.onPrimaryContainer, fontSize = 13.sp)
                         }
                         FilledTonalButton(
-                            { dispatch(Action.Play(files)) },
+                            { dispatch(Action.Play(filtered)) },
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = colors.primary, contentColor = colors.onPrimary,
                             ),
@@ -79,10 +106,10 @@ internal fun LibraryScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                 }
-                itemsIndexed(files, key = { _, track -> track.id }) { i, item ->
+                itemsIndexed(filtered, key = { _, track -> track.id }) { i, item ->
                     TrackRow(
                         item, playing.active && playing.track?.id == item.id,
-                        { dispatch(Action.Play(files, i)) }, { onDetails(item) },
+                        { dispatch(Action.Play(filtered, i)) }, { onDetails(item) },
                         details = listOf(item.ext.uppercase(), timeText(item.durationMs), byteText(item.bytes))
                             .filter(String::isNotEmpty).joinToString("  ·  "),
                     )

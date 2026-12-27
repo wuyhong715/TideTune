@@ -20,3 +20,12 @@ dependencies {
 tasks.test {
     inputs.file("../app/src/main/assets/collection.json")
 }
+
+// Kept outside the repeatable test suite because the providers may throttle or go offline.
+tasks.register<JavaExec>("catalogProbe") {
+    group = "verification"
+    description = "Check live search metadata and HEAD responses without downloading audio."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("io.github.wuyhong715.tidetune.engine.CatalogProbe")
+    maxHeapSize = "128m"
+}
