@@ -1,0 +1,22 @@
+package io.github.wuyhong715.tidetune
+
+import android.app.Application
+import io.github.wuyhong715.tidetune.data.MusicLibrary
+import io.github.wuyhong715.tidetune.engine.Catalog
+import io.github.wuyhong715.tidetune.engine.Downloader
+import io.github.wuyhong715.tidetune.engine.Track
+import io.github.wuyhong715.tidetune.engine.musicHttpClient
+import io.github.wuyhong715.tidetune.work.TransferQueue
+import org.json.JSONArray
+
+class TideApplication : Application() {
+    val http by lazy { musicHttpClient() }
+    val catalog by lazy { Catalog(http) }
+    val library by lazy { MusicLibrary(this) }
+    val queue by lazy { TransferQueue(this) }
+    val downloader by lazy { Downloader(http) }
+    val selection by lazy {
+        val data = assets.open("collection.json").bufferedReader().use { JSONArray(it.readText()) }
+        (0 until data.length()).map { Track.decode(data.getJSONObject(it).toString()) }
+    }
+}
